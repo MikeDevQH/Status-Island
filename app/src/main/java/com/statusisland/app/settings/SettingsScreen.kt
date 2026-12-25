@@ -525,13 +525,15 @@ fun StatusSettingsScreen(
                     item(key = "dimensions_card", contentType = "card") {
                         val defaults = IslandSettings()
                         fun toPx(dp: Float) = (dp * density).roundToInt()
+                        val maxCornerDp = (draftHeightDp / 2f).coerceAtLeast(4f)
+                        val displayCornerDp = draftCornerDp.coerceIn(2f, maxCornerDp)
 
                         SectionCard(title = "Geometría y alineación") {
                             SliderSettingRow(
                                 title = "Ancho contraído",
                                 valueLabel = "${toPx(draftWidthDp)} px",
                                 value = draftWidthDp,
-                                valueRange = 84f..260f,
+                                valueRange = 84f..300f,
                                 onValueChange = { draftWidthDp = it },
                             )
                             SliderSettingRow(
@@ -539,7 +541,13 @@ fun StatusSettingsScreen(
                                 valueLabel = "${toPx(draftHeightDp)} px",
                                 value = draftHeightDp,
                                 valueRange = 24f..56f,
-                                onValueChange = { draftHeightDp = it },
+                                onValueChange = { newHeight ->
+                                    draftHeightDp = newHeight
+                                    val newMaxCorner = (newHeight / 2f).coerceAtLeast(4f)
+                                    if (draftCornerDp > newMaxCorner) {
+                                        draftCornerDp = newMaxCorner
+                                    }
+                                },
                             )
                             SliderSettingRow(
                                 title = "Posición vertical",
@@ -557,10 +565,10 @@ fun StatusSettingsScreen(
                             )
                             SliderSettingRow(
                                 title = "Redondez de esquinas",
-                                valueLabel = "${toPx(draftCornerDp)} px",
-                                value = draftCornerDp,
-                                valueRange = 8f..36f,
-                                onValueChange = { draftCornerDp = it },
+                                valueLabel = "${toPx(displayCornerDp)} px",
+                                value = displayCornerDp,
+                                valueRange = 2f..maxCornerDp,
+                                onValueChange = { draftCornerDp = it.coerceIn(2f, maxCornerDp) },
                             )
                             SliderSettingRow(
                                 title = "Tamaño de iconos",

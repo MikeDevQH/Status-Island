@@ -40,7 +40,7 @@ data class IslandSettings(
     val collapsedHeightDp: Float = 34f,
     val verticalOffsetDp: Float = 6f,
     val horizontalOffsetDp: Float = 0f,
-    val cornerRadiusDp: Float = 22f,
+    val cornerRadiusDp: Float = 17f,
     val backgroundColorArgb: Long = 0xFF000000L,
     val accentColorArgb: Long = 0xFFFFFFFFL,
     val dynamicColorMode: DynamicColorMode = DynamicColorMode.MANUAL,

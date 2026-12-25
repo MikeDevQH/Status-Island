@@ -25,7 +25,6 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -259,8 +258,11 @@ fun StatusIslandContainer(
         label = "singlePassIslandMorph",
     )
 
-    val collapsedCorner = settings.cornerRadiusDp.dp
-    val expandedCorner = (settings.cornerRadiusDp + 6f).coerceIn(22f, 32f).dp
+    val maxCollapsedCorner = (settings.collapsedHeightDp / 2f).coerceAtLeast(4f)
+    val effectiveCollapsedCorner = settings.cornerRadiusDp.coerceIn(2f, maxCollapsedCorner)
+    val roundnessRatio = (effectiveCollapsedCorner / maxCollapsedCorner).coerceIn(0f, 1f)
+    val collapsedCorner = effectiveCollapsedCorner.dp
+    val expandedCorner = (10f + 18f * roundnessRatio).dp
     val currentCorner = lerp(collapsedCorner, expandedCorner, morphProgress)
     val shape = RoundedCornerShape(currentCorner)
 
@@ -760,22 +762,16 @@ private fun CollapsedIslandContent(
         } else {
             val renderer = registry.rendererFor(event.featureId)
             val isMediaWithTitle = event.featureId == FeatureId.MEDIA && settings.showMediaTitleInCollapsed
-            val maxW = when {
-                isMediaWithTitle && activeEvents.size > 1 -> 262.dp
-                isMediaWithTitle -> 244.dp
-                activeEvents.size > 1 -> maxOf(settings.collapsedWidthDp + 34f, 152f).coerceAtMost(248f).dp
-                else -> settings.collapsedWidthDp.coerceAtLeast(116f).dp
-            }
-            val minW = if (isMediaWithTitle) 104.dp else settings.collapsedWidthDp.coerceAtMost(132f).dp
+            val targetWidth = settings.collapsedWidthDp.coerceIn(84f, 300f).dp
 
             Row(
                 modifier = Modifier
-                    .widthIn(min = minW, max = maxW)
+                    .width(targetWidth)
                     .height(height)
                     .padding(horizontal = 11.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = if (isMediaWithTitle) {
-                    Arrangement.spacedBy(8.dp)
+                    Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)
                 } else {
                     Arrangement.SpaceBetween
                 },

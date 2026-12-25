@@ -83,7 +83,7 @@ class SettingsRepository(private val context: Context) {
                 isIslandEnabled = prefs[Keys.ISLAND_ENABLED] ?: defaults.isIslandEnabled,
                 startOnBoot = prefs[Keys.START_ON_BOOT] ?: defaults.startOnBoot,
                 collapsedWidthDp = (prefs[Keys.COLLAPSED_WIDTH_DP] ?: defaults.collapsedWidthDp)
-                    .coerceIn(84f, 260f),
+                    .coerceIn(84f, 300f),
                 collapsedHeightDp = (prefs[Keys.COLLAPSED_HEIGHT_DP] ?: defaults.collapsedHeightDp)
                     .coerceIn(24f, 56f),
                 verticalOffsetDp = (prefs[Keys.VERTICAL_OFFSET_DP] ?: defaults.verticalOffsetDp)
@@ -91,7 +91,7 @@ class SettingsRepository(private val context: Context) {
                 horizontalOffsetDp = (prefs[Keys.HORIZONTAL_OFFSET_DP] ?: defaults.horizontalOffsetDp)
                     .coerceIn(-48f, 48f),
                 cornerRadiusDp = (prefs[Keys.CORNER_RADIUS_DP] ?: defaults.cornerRadiusDp)
-                    .coerceIn(8f, 36f),
+                    .coerceIn(2f, 28f),
                 backgroundColorArgb = prefs[Keys.BACKGROUND_COLOR_ARGB] ?: defaults.backgroundColorArgb,
                 accentColorArgb = prefs[Keys.ACCENT_COLOR_ARGB] ?: defaults.accentColorArgb,
                 dynamicColorMode = migrateColorMode(prefs[Keys.DYNAMIC_COLOR_MODE])
@@ -196,11 +196,12 @@ class SettingsRepository(private val context: Context) {
         iconSizeDp: Float,
     ) {
         context.statusIslandDataStore.edit { prefs ->
-            prefs[Keys.COLLAPSED_WIDTH_DP] = collapsedWidthDp.coerceIn(84f, 260f)
+            val maxCorner = (collapsedHeightDp.coerceIn(24f, 56f) / 2f).coerceAtLeast(2f)
+            prefs[Keys.COLLAPSED_WIDTH_DP] = collapsedWidthDp.coerceIn(84f, 300f)
             prefs[Keys.COLLAPSED_HEIGHT_DP] = collapsedHeightDp.coerceIn(24f, 56f)
             prefs[Keys.VERTICAL_OFFSET_DP] = verticalOffsetDp.coerceIn(-12f, 64f)
             prefs[Keys.HORIZONTAL_OFFSET_DP] = horizontalOffsetDp.coerceIn(-48f, 48f)
-            prefs[Keys.CORNER_RADIUS_DP] = cornerRadiusDp.coerceIn(8f, 36f)
+            prefs[Keys.CORNER_RADIUS_DP] = cornerRadiusDp.coerceIn(2f, maxCorner)
             prefs[Keys.ICON_SIZE_DP] = iconSizeDp.coerceIn(12f, 28f)
         }
     }
