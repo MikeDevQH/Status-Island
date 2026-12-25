@@ -52,7 +52,6 @@ data class IslandSettings(
     val autoCollapseDelayMs: Long = 6500L,
     val tapOutsideToCollapse: Boolean = true,
     val keepExpandedOnInteraction: Boolean = true,
-    val hapticFeedbackEnabled: Boolean = true,
     val showCollapsedProgressRing: Boolean = true,
     val islandStyle: IslandStyle = IslandStyle.LIQUID_GLASS,
     val expansionStyle: ExpansionStyle = ExpansionStyle.FLUID_MORPH,

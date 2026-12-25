@@ -152,7 +152,6 @@ fun StatusSettingsScreen(
     var draftExpansionStyle by remember(settings.expansionStyle) { mutableStateOf(settings.expansionStyle) }
     var draftAnimSpeed by remember(settings.animationSpeed) { mutableFloatStateOf(settings.animationSpeed) }
     var draftEventDurationMs by remember(settings.eventDisplayDurationMs) { mutableLongStateOf(settings.eventDisplayDurationMs) }
-    var draftHaptics by remember(settings.hapticFeedbackEnabled) { mutableStateOf(settings.hapticFeedbackEnabled) }
     var draftAutoCollapse by remember(settings.autoCollapseEnabled) { mutableStateOf(settings.autoCollapseEnabled) }
     var draftAutoCollapseDelayMs by remember(settings.autoCollapseDelayMs) { mutableLongStateOf(settings.autoCollapseDelayMs) }
     var draftTapOutside by remember(settings.tapOutsideToCollapse) { mutableStateOf(settings.tapOutsideToCollapse) }
@@ -174,7 +173,6 @@ fun StatusSettingsScreen(
         expansionStyle = draftExpansionStyle,
         animationSpeed = draftAnimSpeed,
         eventDisplayDurationMs = draftEventDurationMs,
-        hapticFeedbackEnabled = draftHaptics,
         autoCollapseEnabled = draftAutoCollapse,
         autoCollapseDelayMs = draftAutoCollapseDelayMs,
         tapOutsideToCollapse = draftTapOutside,
@@ -197,7 +195,6 @@ fun StatusSettingsScreen(
     val motionDirty = draftExpansionStyle != settings.expansionStyle ||
         draftAnimSpeed != settings.animationSpeed ||
         draftEventDurationMs != settings.eventDisplayDurationMs ||
-        draftHaptics != settings.hapticFeedbackEnabled ||
         draftAutoCollapse != settings.autoCollapseEnabled ||
         draftAutoCollapseDelayMs != settings.autoCollapseDelayMs ||
         draftTapOutside != settings.tapOutsideToCollapse ||
@@ -253,7 +250,6 @@ fun StatusSettingsScreen(
                             draftExpansionStyle = settings.expansionStyle
                             draftAnimSpeed = settings.animationSpeed
                             draftEventDurationMs = settings.eventDisplayDurationMs
-                            draftHaptics = settings.hapticFeedbackEnabled
                             draftAutoCollapse = settings.autoCollapseEnabled
                             draftAutoCollapseDelayMs = settings.autoCollapseDelayMs
                             draftTapOutside = settings.tapOutsideToCollapse
@@ -638,12 +634,6 @@ fun StatusSettingsScreen(
                             )
                             HorizontalDivider(color = Color.White.copy(alpha = 0.06f))
                             SwitchSettingRow(
-                                title = "Respuesta háptica",
-                                subtitle = "Vibración sutil al expandir, contraer o deslizar",
-                                checked = draftHaptics,
-                                onCheckedChange = { draftHaptics = it },
-                            )
-                            SwitchSettingRow(
                                 title = "Contracción automática",
                                 subtitle = "Cierra la isla expandida tras un tiempo sin tocarla",
                                 checked = draftAutoCollapse,
@@ -684,7 +674,6 @@ fun StatusSettingsScreen(
                                     draftExpansionStyle = defaults.expansionStyle
                                     draftAnimSpeed = defaults.animationSpeed
                                     draftEventDurationMs = defaults.eventDisplayDurationMs
-                                    draftHaptics = defaults.hapticFeedbackEnabled
                                     draftAutoCollapse = defaults.autoCollapseEnabled
                                     draftAutoCollapseDelayMs = defaults.autoCollapseDelayMs
                                     draftTapOutside = defaults.tapOutsideToCollapse
@@ -696,7 +685,6 @@ fun StatusSettingsScreen(
                                         expansionStyle = draftExpansionStyle,
                                         animationSpeed = draftAnimSpeed,
                                         eventDisplayDurationMs = draftEventDurationMs,
-                                        hapticFeedbackEnabled = draftHaptics,
                                         autoCollapseEnabled = draftAutoCollapse,
                                         autoCollapseDelayMs = draftAutoCollapseDelayMs,
                                         tapOutsideToCollapse = draftTapOutside,

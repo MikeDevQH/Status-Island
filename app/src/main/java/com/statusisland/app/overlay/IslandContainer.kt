@@ -53,11 +53,9 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
-import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
@@ -218,13 +216,6 @@ fun StatusIslandContainer(
     val isOpen = effectivePresentation != IslandPresentation.COLLAPSED
 
     val durationScale = settings.durationScale()
-    val haptics = LocalHapticFeedback.current
-
-    fun triggerHaptic() {
-        if (settings.hapticFeedbackEnabled) {
-            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-        }
-    }
 
     // Single unified float morph progress (0f = collapsed pill, 1f = expanded card)
     // Pure tween with zero overshoot eliminates every rebound/double-move bug on collapse!
@@ -326,18 +317,9 @@ fun StatusIslandContainer(
                     settings = settings,
                     registry = registry,
                     onInteract = onInteract,
-                    onCollapse = {
-                        triggerHaptic()
-                        onCollapse()
-                    },
-                    onHideIsland = {
-                        triggerHaptic()
-                        onHideIsland()
-                    },
-                    onSelectAndExpand = { id ->
-                        triggerHaptic()
-                        onSelectEvent(id)
-                    },
+                    onCollapse = onCollapse,
+                    onHideIsland = onHideIsland,
+                    onSelectAndExpand = onSelectEvent,
                 )
             } else {
                 Surface(
@@ -369,7 +351,7 @@ fun StatusIslandContainer(
                                 }
                             }
                         }
-                        .pointerInput(uiState.activeEvents.size, isExpanded, settings.hapticFeedbackEnabled) {
+                        .pointerInput(uiState.activeEvents.size, isExpanded) {
                             if (!uiState.hasActiveEvent) return@pointerInput
                             awaitEachGesture {
                                 val down = awaitFirstDown(requireUnconsumed = false)
@@ -399,12 +381,10 @@ fun StatusIslandContainer(
                                             if (!isExpanded && totalDy > 0f) {
                                                 triggered = true
                                                 change.consume()
-                                                triggerHaptic()
                                                 onOpenStack()
                                             } else if (isExpanded && totalDy < 0f) {
                                                 triggered = true
                                                 change.consume()
-                                                triggerHaptic()
                                                 onCollapse()
                                             }
                                         } else if (
@@ -414,7 +394,6 @@ fun StatusIslandContainer(
                                         ) {
                                             triggered = true
                                             change.consume()
-                                            triggerHaptic()
                                             if (totalDx > 0f) onPreviousEvent() else onNextEvent()
                                         }
                                     }
@@ -426,7 +405,6 @@ fun StatusIslandContainer(
                             indication = null,
                             onClick = {
                                 if (uiState.hasActiveEvent) {
-                                    triggerHaptic()
                                     onToggleExpand()
                                 }
                             },
@@ -480,14 +458,8 @@ fun StatusIslandContainer(
                                             registry = registry,
                                             onInteract = onInteract,
                                             onCollapse = onCollapse,
-                                            onHideIsland = {
-                                                triggerHaptic()
-                                                onHideIsland()
-                                            },
-                                            onSelectEvent = { id ->
-                                                triggerHaptic()
-                                                onSelectEvent(id)
-                                            },
+                                            onHideIsland = onHideIsland,
+                                            onSelectEvent = onSelectEvent,
                                         )
                                     }
                                 },

@@ -45,7 +45,6 @@ class SettingsRepository(private val context: Context) {
         val AUTO_COLLAPSE_DELAY_MS = longPreferencesKey("auto_collapse_delay_ms")
         val TAP_OUTSIDE_TO_COLLAPSE = booleanPreferencesKey("tap_outside_to_collapse")
         val KEEP_EXPANDED_ON_INTERACTION = booleanPreferencesKey("keep_expanded_on_interaction")
-        val HAPTIC_FEEDBACK_ENABLED = booleanPreferencesKey("haptic_feedback_enabled")
         val SHOW_COLLAPSED_PROGRESS_RING = booleanPreferencesKey("show_collapsed_progress_ring")
         val SHOW_WHEN_IDLE = booleanPreferencesKey("show_when_idle")
         val HIDE_IN_LANDSCAPE = booleanPreferencesKey("hide_in_landscape")
@@ -112,8 +111,6 @@ class SettingsRepository(private val context: Context) {
                     ?: defaults.tapOutsideToCollapse,
                 keepExpandedOnInteraction = prefs[Keys.KEEP_EXPANDED_ON_INTERACTION]
                     ?: defaults.keepExpandedOnInteraction,
-                hapticFeedbackEnabled = prefs[Keys.HAPTIC_FEEDBACK_ENABLED]
-                    ?: defaults.hapticFeedbackEnabled,
                 showCollapsedProgressRing = prefs[Keys.SHOW_COLLAPSED_PROGRESS_RING]
                     ?: defaults.showCollapsedProgressRing,
                 showWhenIdle = prefs[Keys.SHOW_WHEN_IDLE] ?: defaults.showWhenIdle,
@@ -210,7 +207,6 @@ class SettingsRepository(private val context: Context) {
         expansionStyle: ExpansionStyle,
         animationSpeed: Float,
         eventDisplayDurationMs: Long,
-        hapticFeedbackEnabled: Boolean,
         autoCollapseEnabled: Boolean,
         autoCollapseDelayMs: Long,
         tapOutsideToCollapse: Boolean,
@@ -221,7 +217,6 @@ class SettingsRepository(private val context: Context) {
             prefs[Keys.EXPANSION_STYLE] = expansionStyle.name
             prefs[Keys.ANIMATION_SPEED] = animationSpeed.coerceIn(0.5f, 2.0f)
             prefs[Keys.EVENT_DISPLAY_DURATION_MS] = eventDisplayDurationMs.coerceIn(2000L, 12000L)
-            prefs[Keys.HAPTIC_FEEDBACK_ENABLED] = hapticFeedbackEnabled
             prefs[Keys.AUTO_COLLAPSE_ENABLED] = autoCollapseEnabled
             prefs[Keys.AUTO_COLLAPSE_DELAY_MS] = autoCollapseDelayMs.coerceIn(2500L, 20000L)
             prefs[Keys.TAP_OUTSIDE_TO_COLLAPSE] = tapOutsideToCollapse
