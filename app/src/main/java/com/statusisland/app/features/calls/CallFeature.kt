@@ -1,0 +1,471 @@
+package com.statusisland.app.features.calls
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
+import android.os.Build
+import android.telecom.TelecomManager
+import android.telephony.PhoneStateListener
+import android.telephony.TelephonyCallback
+import android.telephony.TelephonyManager
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.Call
+import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.MicOff
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import androidx.compose.material.icons.rounded.PhoneInTalk
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import com.statusisland.app.core.model.FeatureId
+import com.statusisland.app.core.model.IslandSettings
+import com.statusisland.app.core.ui.theme.LocalIslandColors
+import com.statusisland.app.island.IslandEvent
+import com.statusisland.app.island.IslandFeatureModule
+import com.statusisland.app.island.IslandFeatureRenderer
+import com.statusisland.app.island.IslandPayload
+import com.statusisland.app.island.IslandPriority
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+
+enum class CallStatus {
+    IDLE,
+    RINGING,
+    ACTIVE,
+}
+
+data class CallPayload(
+    val status: CallStatus,
+    val label: String,
+    val durationSec: Long,
+    val isMuted: Boolean,
+    val isSpeakerOn: Boolean,
+) : IslandPayload
+
+class CallFeatureModule(
+    private val context: Context,
+    private val scope: CoroutineScope,
+) : IslandFeatureModule {
+
+    override val featureId: FeatureId = FeatureId.CALLS
+
+    private val _events = MutableStateFlow<List<IslandEvent>>(emptyList())
+    override val events: StateFlow<List<IslandEvent>> = _events.asStateFlow()
+
+    private val telephonyManager = context.getSystemService(Context.TELEPHONY_SERVICE) as? TelephonyManager
+    private val telecomManager = context.getSystemService(Context.TELECOM_SERVICE) as? TelecomManager
+    private val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+
+    private var isStarted = false
+    private var durationJob: Job? = null
+    private var callStartMs: Long = 0L
+    private var currentStatus: CallStatus = CallStatus.IDLE
+
+    private var telephonyCallback: TelephonyCallback? = null
+
+    @Suppress("DEPRECATION")
+    private var legacyPhoneListener: PhoneStateListener? = null
+
+    override fun start() {
+        if (isStarted) return
+        isStarted = true
+        registerIfPermitted()
+    }
+
+    override fun stop() {
+        if (!isStarted) return
+        isStarted = false
+        unregisterCallbacks()
+        durationJob?.cancel()
+        durationJob = null
+        _events.value = emptyList()
+    }
+
+    fun refreshPermissions() {
+        if (!isStarted) return
+        unregisterCallbacks()
+        registerIfPermitted()
+    }
+
+    fun toggleMute() {
+        val next = !audioManager.isMicrophoneMute
+        audioManager.isMicrophoneMute = next
+        if (currentStatus != CallStatus.IDLE) {
+            emitCurrentCallState()
+        }
+    }
+
+    fun toggleSpeaker() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val activeSpeaker = audioManager.communicationDevice?.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
+            if (activeSpeaker) {
+                audioManager.clearCommunicationDevice()
+            } else {
+                val speaker = audioManager.availableCommunicationDevices
+                    .firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
+                if (speaker != null) {
+                    audioManager.setCommunicationDevice(speaker)
+                }
+            }
+        } else {
+            @Suppress("DEPRECATION")
+            audioManager.isSpeakerphoneOn = !audioManager.isSpeakerphoneOn
+        }
+        if (currentStatus != CallStatus.IDLE) {
+            emitCurrentCallState()
+        }
+    }
+
+    @SuppressLint("MissingPermission")
+    fun openInCallScreen() {
+        if (ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.READ_PHONE_STATE,
+            ) == PackageManager.PERMISSION_GRANTED
+        ) {
+            val shown = runCatching {
+                telecomManager?.showInCallScreen(false)
+                true
+            }.getOrDefault(false)
+            if (shown) return
+        }
+        val dialIntent = Intent(Intent.ACTION_DIAL).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        runCatching { context.startActivity(dialIntent) }
+    }
+
+    private fun registerIfPermitted() {
+        val granted = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.READ_PHONE_STATE,
+        ) == PackageManager.PERMISSION_GRANTED
+
+        if (!granted) {
+            _events.value = emptyList()
+            return
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val cb = object : TelephonyCallback(), TelephonyCallback.CallStateListener {
+                override fun onCallStateChanged(state: Int) {
+                    handleCallState(state)
+                }
+            }
+            telephonyCallback = cb
+            runCatching {
+                telephonyManager?.registerTelephonyCallback(context.mainExecutor, cb)
+            }
+        } else {
+            @Suppress("DEPRECATION")
+            val listener = object : PhoneStateListener() {
+                @Suppress("OVERRIDE_DEPRECATION")
+                @Deprecated("Deprecated in Java")
+                override fun onCallStateChanged(state: Int, phoneNumber: String?) {
+                    handleCallState(state)
+                }
+            }
+            legacyPhoneListener = listener
+            @Suppress("DEPRECATION")
+            runCatching {
+                telephonyManager?.listen(listener, PhoneStateListener.LISTEN_CALL_STATE)
+            }
+        }
+
+        // Query initial call state cleanly
+        @Suppress("DEPRECATION")
+        val initialState = runCatching { telephonyManager?.callState ?: TelephonyManager.CALL_STATE_IDLE }
+            .getOrDefault(TelephonyManager.CALL_STATE_IDLE)
+        handleCallState(initialState)
+    }
+
+    private fun unregisterCallbacks() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            telephonyCallback?.let { cb ->
+                runCatching { telephonyManager?.unregisterTelephonyCallback(cb) }
+            }
+            telephonyCallback = null
+        } else {
+            @Suppress("DEPRECATION")
+            legacyPhoneListener?.let { listener ->
+                runCatching {
+                    telephonyManager?.listen(listener, PhoneStateListener.LISTEN_NONE)
+                }
+            }
+            legacyPhoneListener = null
+        }
+    }
+
+    private fun handleCallState(state: Int) {
+        val mapped = when (state) {
+            TelephonyManager.CALL_STATE_RINGING -> CallStatus.RINGING
+            TelephonyManager.CALL_STATE_OFFHOOK -> CallStatus.ACTIVE
+            else -> CallStatus.IDLE
+        }
+
+        currentStatus = mapped
+        when (mapped) {
+            CallStatus.IDLE -> {
+                durationJob?.cancel()
+                durationJob = null
+                _events.value = emptyList()
+            }
+            CallStatus.RINGING -> {
+                durationJob?.cancel()
+                callStartMs = System.currentTimeMillis()
+                emitCurrentCallState()
+            }
+            CallStatus.ACTIVE -> {
+                callStartMs = System.currentTimeMillis()
+                emitCurrentCallState()
+                startDurationTicker()
+            }
+        }
+    }
+
+    private fun startDurationTicker() {
+        durationJob?.cancel()
+        durationJob = scope.launch {
+            while (isActive && currentStatus == CallStatus.ACTIVE) {
+                emitCurrentCallState()
+                delay(1000L)
+            }
+        }
+    }
+
+    private fun emitCurrentCallState() {
+        if (!isStarted || currentStatus == CallStatus.IDLE) return
+        val now = System.currentTimeMillis()
+        val elapsedSec = if (currentStatus == CallStatus.ACTIVE) {
+            ((now - callStartMs) / 1000L).coerceAtLeast(0L)
+        } else {
+            0L
+        }
+
+        val speakerOn = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            audioManager.communicationDevice?.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
+        } else {
+            @Suppress("DEPRECATION")
+            audioManager.isSpeakerphoneOn
+        }
+
+        val payload = CallPayload(
+            status = currentStatus,
+            label = if (currentStatus == CallStatus.RINGING) "Llamada entrante" else "Llamada en curso",
+            durationSec = elapsedSec,
+            isMuted = audioManager.isMicrophoneMute,
+            isSpeakerOn = speakerOn,
+        )
+
+        _events.value = listOf(
+            IslandEvent(
+                id = "call_active",
+                featureId = FeatureId.CALLS,
+                priority = IslandPriority.CRITICAL,
+                timestampMs = now,
+                isOngoing = true,
+                isTransientAlert = false,
+                payload = payload,
+            ),
+        )
+    }
+}
+
+class CallFeatureRenderer(
+    private val module: CallFeatureModule,
+) : IslandFeatureRenderer {
+    override val featureId: FeatureId = FeatureId.CALLS
+
+    @Composable
+    override fun CompactLeading(event: IslandEvent, settings: IslandSettings) {
+        val payload = event.payload as? CallPayload ?: return
+        val colors = LocalIslandColors.current
+        Icon(
+            imageVector = if (payload.status == CallStatus.RINGING) Icons.Rounded.Call else Icons.Rounded.PhoneInTalk,
+            contentDescription = payload.label,
+            tint = colors.accentOnSurface,
+            modifier = Modifier.size(settings.iconSizeDp.dp),
+        )
+    }
+
+    @Composable
+    override fun CompactTrailing(event: IslandEvent, settings: IslandSettings) {
+        val payload = event.payload as? CallPayload ?: return
+        val colors = LocalIslandColors.current
+        val text = if (payload.status == CallStatus.RINGING) {
+            "Entrante"
+        } else {
+            "%02d:%02d".format(payload.durationSec / 60L, payload.durationSec % 60L)
+        }
+        Text(
+            text = text,
+            style = TextStyle(fontFeatureSettings = "tnum"),
+            color = colors.accentOnSurface,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Bold,
+        )
+    }
+
+    @Composable
+    override fun ExpandedContent(
+        event: IslandEvent,
+        settings: IslandSettings,
+        onInteract: () -> Unit,
+        onCollapse: () -> Unit,
+    ) {
+        val payload = event.payload as? CallPayload ?: return
+        val colors = LocalIslandColors.current
+
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(CircleShape)
+                            .background(colors.accent.copy(alpha = 0.2f)),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.PhoneInTalk,
+                            contentDescription = null,
+                            tint = colors.accentOnSurface,
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column {
+                        Text(
+                            text = payload.label,
+                            color = colors.onSurface,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Text(
+                            text = if (payload.status == CallStatus.ACTIVE) {
+                                "%02d:%02d".format(payload.durationSec / 60L, payload.durationSec % 60L)
+                            } else {
+                                "Gestionado por el teléfono del sistema"
+                            },
+                            style = TextStyle(fontFeatureSettings = "tnum"),
+                            color = colors.accentOnSurface,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                CallActionChip(
+                    icon = if (payload.isMuted) Icons.Rounded.MicOff else Icons.Rounded.Mic,
+                    label = if (payload.isMuted) "Silenciado" else "Micrófono",
+                    active = payload.isMuted,
+                    onClick = {
+                        onInteract()
+                        module.toggleMute()
+                    },
+                    modifier = Modifier.weight(1f),
+                )
+
+                CallActionChip(
+                    icon = Icons.AutoMirrored.Rounded.VolumeUp,
+                    label = "Altavoz",
+                    active = payload.isSpeakerOn,
+                    onClick = {
+                        onInteract()
+                        module.toggleSpeaker()
+                    },
+                    modifier = Modifier.weight(1f),
+                )
+
+                CallActionChip(
+                    icon = Icons.AutoMirrored.Rounded.OpenInNew,
+                    label = "Teléfono",
+                    active = false,
+                    onClick = {
+                        onInteract()
+                        module.openInCallScreen()
+                        onCollapse()
+                    },
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CallActionChip(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    active: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalIslandColors.current
+    val bg = if (active) colors.accent else colors.chipBackground
+    val fg = if (active) colors.onAccent else colors.onSurface
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(bg)
+            .clickable(onClick = onClick)
+            .padding(vertical = 8.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = label,
+            tint = fg,
+            modifier = Modifier.size(18.dp),
+        )
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+            text = label,
+            color = fg,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Medium,
+        )
+    }
+}

@@ -1,0 +1,38 @@
+# Built application files
+*.apk
+*.ap_
+*.aab
+*.dex
+
+# Gradle & Kotlin
+.gradle/
+.kotlin/
+build/
+app/build/
+!gradle/wrapper/gradle-wrapper.jar
+
+# Local machine configuration
+local.properties
+
+# IDE files
+*.iml
+.idea/
+.vscode/
+.navigation/
+captures/
+.externalNativeBuild/
+.cxx/
+
+# Signing & secrets
+*.jks
+*.keystore
+signing.properties
+
+# OS / misc
+.DS_Store
+Thumbs.db
+*.log
+
+# Local agent workspace files
+.agents/
+skills-lock.json

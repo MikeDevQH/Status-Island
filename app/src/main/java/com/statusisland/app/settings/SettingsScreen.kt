@@ -1,0 +1,1705 @@
+package com.statusisland.app.settings
+
+import android.app.Activity
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.Apps
+import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.FlashlightOn
+import androidx.compose.material.icons.rounded.Layers
+import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.RestartAlt
+import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Timer
+import androidx.compose.material.icons.rounded.TouchApp
+import androidx.compose.material.icons.rounded.WarningAmber
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.statusisland.app.core.model.DynamicColorMode
+import com.statusisland.app.core.model.ExpansionStyle
+import com.statusisland.app.core.model.FeatureId
+import com.statusisland.app.core.model.IslandSettings
+import com.statusisland.app.core.model.IslandStyle
+import com.statusisland.app.core.permissions.PermissionStatus
+import com.statusisland.app.core.ui.theme.CuratedThemePresets
+import com.statusisland.app.core.ui.theme.buildIslandColors
+import com.statusisland.app.core.ui.theme.contrastRatio
+import kotlin.math.roundToInt
+
+private enum class SettingsTab(val label: String, val icon: ImageVector) {
+    HOME("Inicio", Icons.Rounded.AutoAwesome),
+    STYLE("Estilo", Icons.Rounded.Palette),
+    MOTION("Gesto", Icons.Rounded.TouchApp),
+    MODULES("Módulos", Icons.Rounded.Layers),
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun StatusSettingsScreen(
+    viewModel: SettingsViewModel,
+    onRequestPhoneState: () -> Unit,
+) {
+    val context = LocalContext.current
+    val density = LocalDensity.current.density
+    val settings by viewModel.settings.collectAsStateWithLifecycle()
+    val perms by viewModel.permissionStatus.collectAsStateWithLifecycle()
+    val previewSample by viewModel.previewSample.collectAsStateWithLifecycle()
+    val previewExpanded by viewModel.previewExpanded.collectAsStateWithLifecycle()
+    val previewStacked by viewModel.previewStacked.collectAsStateWithLifecycle()
+    val installedApps by viewModel.installedApps.collectAsStateWithLifecycle()
+    val isLoadingApps by viewModel.isLoadingApps.collectAsStateWithLifecycle()
+    val flashState by viewModel.flashlightState.collectAsStateWithLifecycle()
+    val timerState by viewModel.timerState.collectAsStateWithLifecycle()
+    val stopwatchState by viewModel.stopwatchState.collectAsStateWithLifecycle()
+    val recorderState by viewModel.recorderState.collectAsStateWithLifecycle()
+
+    var currentTab by rememberSaveable { mutableStateOf(SettingsTab.HOME) }
+    var showMediaFilterDialog by rememberSaveable { mutableStateOf(false) }
+    var showNotifFilterDialog by rememberSaveable { mutableStateOf(false) }
+
+    // Draft state for Colors (only persisted when user taps Aceptar)
+    var draftBgArgb by remember(settings.backgroundColorArgb) { mutableLongStateOf(settings.backgroundColorArgb) }
+    var draftAccentArgb by remember(settings.accentColorArgb) { mutableLongStateOf(settings.accentColorArgb) }
+    var draftTransparency by remember(settings.transparency) { mutableFloatStateOf(settings.transparency) }
+    var draftColorMode by remember(settings.dynamicColorMode) { mutableStateOf(settings.dynamicColorMode) }
+
+    // Draft state for Geometry (px shown to user; persisted on Aceptar)
+    var draftWidthDp by remember(settings.collapsedWidthDp) { mutableFloatStateOf(settings.collapsedWidthDp) }
+    var draftHeightDp by remember(settings.collapsedHeightDp) { mutableFloatStateOf(settings.collapsedHeightDp) }
+    var draftVerticalDp by remember(settings.verticalOffsetDp) { mutableFloatStateOf(settings.verticalOffsetDp) }
+    var draftHorizontalDp by remember(settings.horizontalOffsetDp) { mutableFloatStateOf(settings.horizontalOffsetDp) }
+    var draftCornerDp by remember(settings.cornerRadiusDp) { mutableFloatStateOf(settings.cornerRadiusDp) }
+    var draftIconDp by remember(settings.iconSizeDp) { mutableFloatStateOf(settings.iconSizeDp) }
+
+    // Draft state for Motion & Gestures (persisted on Aceptar)
+    var draftExpansionStyle by remember(settings.expansionStyle) { mutableStateOf(settings.expansionStyle) }
+    var draftAnimSpeed by remember(settings.animationSpeed) { mutableFloatStateOf(settings.animationSpeed) }
+    var draftEventDurationMs by remember(settings.eventDisplayDurationMs) { mutableLongStateOf(settings.eventDisplayDurationMs) }
+    var draftHaptics by remember(settings.hapticFeedbackEnabled) { mutableStateOf(settings.hapticFeedbackEnabled) }
+    var draftAutoCollapse by remember(settings.autoCollapseEnabled) { mutableStateOf(settings.autoCollapseEnabled) }
+    var draftAutoCollapseDelayMs by remember(settings.autoCollapseDelayMs) { mutableLongStateOf(settings.autoCollapseDelayMs) }
+    var draftTapOutside by remember(settings.tapOutsideToCollapse) { mutableStateOf(settings.tapOutsideToCollapse) }
+    var draftHideLandscape by remember(settings.hideInLandscape) { mutableStateOf(settings.hideInLandscape) }
+    var draftShowWhenIdle by remember(settings.showWhenIdle) { mutableStateOf(settings.showWhenIdle) }
+
+    // Live preview reflects draft edits immediately WITHOUT saving to disk accidentally
+    val previewSettings = settings.copy(
+        backgroundColorArgb = draftBgArgb,
+        accentColorArgb = draftAccentArgb,
+        transparency = draftTransparency,
+        dynamicColorMode = draftColorMode,
+        collapsedWidthDp = draftWidthDp,
+        collapsedHeightDp = draftHeightDp,
+        verticalOffsetDp = draftVerticalDp,
+        horizontalOffsetDp = draftHorizontalDp,
+        cornerRadiusDp = draftCornerDp,
+        iconSizeDp = draftIconDp,
+        expansionStyle = draftExpansionStyle,
+        animationSpeed = draftAnimSpeed,
+        eventDisplayDurationMs = draftEventDurationMs,
+        hapticFeedbackEnabled = draftHaptics,
+        autoCollapseEnabled = draftAutoCollapse,
+        autoCollapseDelayMs = draftAutoCollapseDelayMs,
+        tapOutsideToCollapse = draftTapOutside,
+        hideInLandscape = draftHideLandscape,
+        showWhenIdle = draftShowWhenIdle,
+    )
+
+    val colorsDirty = draftBgArgb != settings.backgroundColorArgb ||
+        draftAccentArgb != settings.accentColorArgb ||
+        draftTransparency != settings.transparency ||
+        draftColorMode != settings.dynamicColorMode
+
+    val geometryDirty = draftWidthDp != settings.collapsedWidthDp ||
+        draftHeightDp != settings.collapsedHeightDp ||
+        draftVerticalDp != settings.verticalOffsetDp ||
+        draftHorizontalDp != settings.horizontalOffsetDp ||
+        draftCornerDp != settings.cornerRadiusDp ||
+        draftIconDp != settings.iconSizeDp
+
+    val motionDirty = draftExpansionStyle != settings.expansionStyle ||
+        draftAnimSpeed != settings.animationSpeed ||
+        draftEventDurationMs != settings.eventDisplayDurationMs ||
+        draftHaptics != settings.hapticFeedbackEnabled ||
+        draftAutoCollapse != settings.autoCollapseEnabled ||
+        draftAutoCollapseDelayMs != settings.autoCollapseDelayMs ||
+        draftTapOutside != settings.tapOutsideToCollapse ||
+        draftHideLandscape != settings.hideInLandscape ||
+        draftShowWhenIdle != settings.showWhenIdle
+
+    val anyDirty = colorsDirty || geometryDirty || motionDirty
+    var showUnsavedExitDialog by rememberSaveable { mutableStateOf(false) }
+
+    // Immediately mirror draft tweaks onto the REAL floating overlay without persisting!
+    LaunchedEffect(previewSettings, anyDirty) {
+        viewModel.publishLiveDraft(if (anyDirty) previewSettings else null)
+    }
+
+    // Intercept Back when unsaved edits exist so user can Save, Discard, or Keep editing
+    BackHandler(enabled = anyDirty) {
+        showUnsavedExitDialog = true
+    }
+
+    if (showUnsavedExitDialog) {
+        AlertDialog(
+            onDismissRequest = { showUnsavedExitDialog = false },
+            title = { Text("Cambios sin guardar") },
+            text = {
+                Text("Tienes ajustes modificados sin confirmar. ¿Quieres guardarlos antes de salir o descartarlos?")
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.applyAllDrafts(previewSettings)
+                        showUnsavedExitDialog = false
+                        (context as? Activity)?.finish()
+                    },
+                ) {
+                    Text("Guardar")
+                }
+            },
+            dismissButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(
+                        onClick = {
+                            viewModel.clearLiveDraft()
+                            draftBgArgb = settings.backgroundColorArgb
+                            draftAccentArgb = settings.accentColorArgb
+                            draftTransparency = settings.transparency
+                            draftColorMode = settings.dynamicColorMode
+                            draftWidthDp = settings.collapsedWidthDp
+                            draftHeightDp = settings.collapsedHeightDp
+                            draftVerticalDp = settings.verticalOffsetDp
+                            draftHorizontalDp = settings.horizontalOffsetDp
+                            draftCornerDp = settings.cornerRadiusDp
+                            draftIconDp = settings.iconSizeDp
+                            draftExpansionStyle = settings.expansionStyle
+                            draftAnimSpeed = settings.animationSpeed
+                            draftEventDurationMs = settings.eventDisplayDurationMs
+                            draftHaptics = settings.hapticFeedbackEnabled
+                            draftAutoCollapse = settings.autoCollapseEnabled
+                            draftAutoCollapseDelayMs = settings.autoCollapseDelayMs
+                            draftTapOutside = settings.tapOutsideToCollapse
+                            draftHideLandscape = settings.hideInLandscape
+                            draftShowWhenIdle = settings.showWhenIdle
+                            showUnsavedExitDialog = false
+                            (context as? Activity)?.finish()
+                        },
+                    ) {
+                        Text("Descartar")
+                    }
+                    TextButton(onClick = { showUnsavedExitDialog = false }) {
+                        Text("Cancelar")
+                    }
+                }
+            },
+        )
+    }
+
+    val primary = MaterialTheme.colorScheme.primary
+    val previewUiState = viewModel.buildPreviewUiState(previewSample, previewExpanded, previewStacked)
+
+    if (showMediaFilterDialog) {
+        AppFilterPickerDialog(
+            title = "Apps de multimedia",
+            subtitle = "Elige qué apps pueden activar la isla con música o video.",
+            apps = installedApps,
+            isLoading = isLoadingApps,
+            excludedPackages = settings.excludedMediaPackages,
+            onToggleApp = viewModel::setMediaAppAllowed,
+            onSetAllApps = viewModel::setAllMediaAppsAllowed,
+            onDismiss = { showMediaFilterDialog = false },
+        )
+    }
+
+    if (showNotifFilterDialog) {
+        AppFilterPickerDialog(
+            title = "Apps de notificaciones",
+            subtitle = "Elige qué apps pueden mostrar alertas en la isla.",
+            apps = installedApps,
+            isLoading = isLoadingApps,
+            excludedPackages = settings.excludedNotificationPackages,
+            onToggleApp = viewModel::setNotificationAppAllowed,
+            onSetAllApps = viewModel::setAllNotificationAppsAllowed,
+            onDismiss = { showNotifFilterDialog = false },
+        )
+    }
+
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        topBar = {
+            TopAppBar(
+                title = {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(10.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    if (settings.isIslandEnabled && perms.canDrawOverlays) {
+                                        primary
+                                    } else {
+                                        Color.White.copy(alpha = 0.25f)
+                                    },
+                                ),
+                        )
+                        Column {
+                            Text(
+                                text = "Status Island",
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 19.sp,
+                                letterSpacing = (-0.4).sp,
+                            )
+                            Text(
+                                text = if (settings.isIslandEnabled && perms.canDrawOverlays) {
+                                    "Activa en pantalla"
+                                } else {
+                                    "En pausa"
+                                },
+                                fontSize = 11.sp,
+                                color = if (settings.isIslandEnabled && perms.canDrawOverlays) {
+                                    primary
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                            )
+                        }
+                    }
+                },
+                actions = {
+                    Switch(
+                        checked = settings.isIslandEnabled,
+                        onCheckedChange = { wantEnable ->
+                            if (wantEnable && !perms.canDrawOverlays) {
+                                context.startActivity(viewModel.graph.permissionManager.overlaySettingsIntent())
+                            }
+                            viewModel.setIslandEnabled(wantEnable)
+                        },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                            checkedTrackColor = primary,
+                        ),
+                        modifier = Modifier.padding(end = 12.dp),
+                    )
+                },
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = MaterialTheme.colorScheme.background,
+                ),
+            )
+        },
+        bottomBar = {
+            NavigationBar(
+                containerColor = MaterialTheme.colorScheme.surface,
+                tonalElevation = 0.dp,
+            ) {
+                SettingsTab.entries.forEach { tab ->
+                    NavigationBarItem(
+                        selected = tab == currentTab,
+                        onClick = { currentTab = tab },
+                        icon = { Icon(tab.icon, contentDescription = tab.label) },
+                        label = { Text(tab.label, fontSize = 11.sp) },
+                        colors = NavigationBarItemDefaults.colors(
+                            selectedIconColor = MaterialTheme.colorScheme.onPrimary,
+                            selectedTextColor = primary,
+                            indicatorColor = primary,
+                            unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        ),
+                    )
+                }
+            }
+        },
+    ) { innerPadding ->
+        LazyColumn(
+            modifier = Modifier
+                .fillMaxSize()
+                .consumeWindowInsets(innerPadding),
+            contentPadding = PaddingValues(
+                start = 16.dp,
+                end = 16.dp,
+                top = innerPadding.calculateTopPadding() + 6.dp,
+                bottom = innerPadding.calculateBottomPadding() + 20.dp,
+            ),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            item(key = "live_preview", contentType = "preview") {
+                LiveIslandPreviewCard(
+                    settings = previewSettings,
+                    previewState = previewUiState,
+                    registry = viewModel.graph.featureRegistry,
+                    selectedSample = previewSample,
+                    isExpanded = previewExpanded,
+                    isStacked = previewStacked,
+                    onSelectSample = viewModel::selectPreviewSample,
+                    onNextSample = viewModel::nextPreviewSample,
+                    onPreviousSample = viewModel::previousPreviewSample,
+                    onToggleExpand = viewModel::togglePreviewExpanded,
+                    onOpenStack = viewModel::openPreviewStack,
+                    onToggleStacked = viewModel::togglePreviewStacked,
+                    onCollapse = viewModel::collapsePreview,
+                )
+            }
+
+            when (currentTab) {
+                SettingsTab.HOME -> {
+                    item(key = "bento_actions", contentType = "bento") {
+                        BentoQuickActions(
+                            flashOn = flashState.isOn,
+                            flashAvailable = flashState.isAvailable,
+                            timerActive = timerState != null,
+                            stopwatchActive = stopwatchState != null,
+                            recorderActive = recorderState != null,
+                            onToggleFlashlight = viewModel::toggleFlashlight,
+                            onOpenTimer = viewModel::openClockTimers,
+                            onOpenStopwatch = viewModel::openClockApp,
+                            onOpenRecorder = viewModel::openRecorderApp,
+                            onShowVolume = viewModel::showVolumeHud,
+                        )
+                    }
+
+                    item(key = "permissions_card", contentType = "card") {
+                        PermissionsSectionCard(
+                            perms = perms,
+                            showPhoneState = settings.isFeatureEnabled(FeatureId.CALLS),
+                            onGrantOverlay = {
+                                context.startActivity(viewModel.graph.permissionManager.overlaySettingsIntent())
+                            },
+                            onGrantNotifListener = {
+                                context.startActivity(viewModel.graph.permissionManager.notificationListenerSettingsIntent())
+                            },
+                            onRequestPhoneState = onRequestPhoneState,
+                        )
+                    }
+
+                    item(key = "system_card", contentType = "card") {
+                        SectionCard(title = "Sistema") {
+                            SwitchSettingRow(
+                                title = "Iniciar al encender el teléfono",
+                                subtitle = "Reactiva la isla automáticamente tras reiniciar",
+                                checked = settings.startOnBoot,
+                                onCheckedChange = viewModel::setStartOnBoot,
+                            )
+                            HorizontalDivider(color = Color.White.copy(alpha = 0.05f))
+                            OutlinedButton(
+                                onClick = viewModel::resetDefaults,
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                Icon(Icons.Rounded.RestartAlt, contentDescription = null)
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text("Restablecer toda la aplicación")
+                            }
+                        }
+                    }
+                }
+
+                SettingsTab.STYLE -> {
+                    item(key = "colors_card", contentType = "card") {
+                        ColorCustomizationCard(
+                            bgArgb = draftBgArgb,
+                            accentArgb = draftAccentArgb,
+                            transparency = draftTransparency,
+                            dynamicColorMode = draftColorMode,
+                            isDirty = colorsDirty,
+                            onSelectBg = { draftBgArgb = it },
+                            onSelectAccent = { draftAccentArgb = it },
+                            onTransparencyChange = { draftTransparency = it },
+                            onSelectColorMode = { draftColorMode = it },
+                            onDiscard = {
+                                draftBgArgb = settings.backgroundColorArgb
+                                draftAccentArgb = settings.accentColorArgb
+                                draftTransparency = settings.transparency
+                                draftColorMode = settings.dynamicColorMode
+                            },
+                            onApply = {
+                                viewModel.applyColors(
+                                    backgroundArgb = draftBgArgb,
+                                    accentArgb = draftAccentArgb,
+                                    transparency = draftTransparency,
+                                    dynamicColorMode = draftColorMode,
+                                )
+                            },
+                        )
+                    }
+
+                    item(key = "style_selector", contentType = "card") {
+                        SectionCard(title = "Acabado de la píldora") {
+                            SwitchSettingRow(
+                                title = "Borde de progreso",
+                                subtitle = "Muestra un aro animado alrededor de la píldora en carga",
+                                checked = settings.showCollapsedProgressRing,
+                                onCheckedChange = viewModel::setShowCollapsedProgressRing,
+                            )
+                            HorizontalDivider(color = Color.White.copy(alpha = 0.05f))
+                            IslandStyle.entries.forEach { style ->
+                                SelectableOptionRow(
+                                    title = style.label,
+                                    subtitle = style.description,
+                                    selected = settings.islandStyle == style,
+                                    accentColor = primary,
+                                    onClick = { viewModel.setIslandStyle(style) },
+                                )
+                            }
+                        }
+                    }
+
+                    item(key = "dimensions_card", contentType = "card") {
+                        val defaults = IslandSettings()
+                        fun toPx(dp: Float) = (dp * density).roundToInt()
+
+                        SectionCard(title = "Geometría y alineación") {
+                            SliderSettingRow(
+                                title = "Ancho contraído",
+                                valueLabel = "${toPx(draftWidthDp)} px",
+                                value = draftWidthDp,
+                                valueRange = 84f..260f,
+                                onValueChange = { draftWidthDp = it },
+                            )
+                            SliderSettingRow(
+                                title = "Alto contraído",
+                                valueLabel = "${toPx(draftHeightDp)} px",
+                                value = draftHeightDp,
+                                valueRange = 24f..56f,
+                                onValueChange = { draftHeightDp = it },
+                            )
+                            SliderSettingRow(
+                                title = "Posición vertical",
+                                valueLabel = "${toPx(draftVerticalDp)} px",
+                                value = draftVerticalDp,
+                                valueRange = -12f..64f,
+                                onValueChange = { draftVerticalDp = it },
+                            )
+                            SliderSettingRow(
+                                title = "Ajuste horizontal",
+                                valueLabel = "${toPx(draftHorizontalDp)} px",
+                                value = draftHorizontalDp,
+                                valueRange = -48f..48f,
+                                onValueChange = { draftHorizontalDp = it },
+                            )
+                            SliderSettingRow(
+                                title = "Redondez de esquinas",
+                                valueLabel = "${toPx(draftCornerDp)} px",
+                                value = draftCornerDp,
+                                valueRange = 8f..36f,
+                                onValueChange = { draftCornerDp = it },
+                            )
+                            SliderSettingRow(
+                                title = "Tamaño de iconos",
+                                valueLabel = "${toPx(draftIconDp)} px",
+                                value = draftIconDp,
+                                valueRange = 12f..28f,
+                                onValueChange = { draftIconDp = it },
+                            )
+                            ApplyResetRow(
+                                resetLabel = "Restablecer",
+                                applyLabel = "Aceptar",
+                                applyEnabled = geometryDirty,
+                                onReset = {
+                                    draftWidthDp = defaults.collapsedWidthDp
+                                    draftHeightDp = defaults.collapsedHeightDp
+                                    draftVerticalDp = defaults.verticalOffsetDp
+                                    draftHorizontalDp = defaults.horizontalOffsetDp
+                                    draftCornerDp = defaults.cornerRadiusDp
+                                    draftIconDp = defaults.iconSizeDp
+                                },
+                                onApply = {
+                                    viewModel.applyGeometry(
+                                        collapsedWidthDp = draftWidthDp,
+                                        collapsedHeightDp = draftHeightDp,
+                                        verticalOffsetDp = draftVerticalDp,
+                                        horizontalOffsetDp = draftHorizontalDp,
+                                        cornerRadiusDp = draftCornerDp,
+                                        iconSizeDp = draftIconDp,
+                                    )
+                                },
+                            )
+                        }
+                    }
+                }
+
+                SettingsTab.MOTION -> {
+                    item(key = "expansion_style", contentType = "card") {
+                        SectionCard(title = "Física de expansión y cierre") {
+                            ExpansionStyle.entries.forEach { style ->
+                                SelectableOptionRow(
+                                    title = style.label,
+                                    subtitle = style.description,
+                                    selected = draftExpansionStyle == style,
+                                    accentColor = primary,
+                                    onClick = { draftExpansionStyle = style },
+                                )
+                            }
+                        }
+                    }
+
+                    item(key = "timing_behavior", contentType = "card") {
+                        val defaults = IslandSettings()
+                        SectionCard(title = "Velocidad y gestos") {
+                            SliderSettingRow(
+                                title = "Velocidad de animación",
+                                valueLabel = "%.1fx".format(draftAnimSpeed),
+                                value = draftAnimSpeed,
+                                valueRange = 0.5f..2.0f,
+                                onValueChange = { draftAnimSpeed = it },
+                            )
+                            SliderSettingRow(
+                                title = "Duración de avisos breves",
+                                valueLabel = "%.1f s".format(draftEventDurationMs / 1000f),
+                                value = draftEventDurationMs.toFloat(),
+                                valueRange = 2000f..12000f,
+                                onValueChange = { draftEventDurationMs = it.toLong() },
+                            )
+                            HorizontalDivider(color = Color.White.copy(alpha = 0.06f))
+                            SwitchSettingRow(
+                                title = "Respuesta háptica",
+                                subtitle = "Vibración sutil al expandir, contraer o deslizar",
+                                checked = draftHaptics,
+                                onCheckedChange = { draftHaptics = it },
+                            )
+                            SwitchSettingRow(
+                                title = "Contracción automática",
+                                subtitle = "Cierra la isla expandida tras un tiempo sin tocarla",
+                                checked = draftAutoCollapse,
+                                onCheckedChange = { draftAutoCollapse = it },
+                            )
+                            if (draftAutoCollapse) {
+                                SliderSettingRow(
+                                    title = "Tiempo para contraer",
+                                    valueLabel = "%.1f s".format(draftAutoCollapseDelayMs / 1000f),
+                                    value = draftAutoCollapseDelayMs.toFloat(),
+                                    valueRange = 2500f..20000f,
+                                    onValueChange = { draftAutoCollapseDelayMs = it.toLong() },
+                                )
+                            }
+                            SwitchSettingRow(
+                                title = "Cerrar al tocar fuera",
+                                subtitle = "Un toque fuera de la isla expandida la recoge",
+                                checked = draftTapOutside,
+                                onCheckedChange = { draftTapOutside = it },
+                            )
+                            SwitchSettingRow(
+                                title = "Ocultar en modo horizontal",
+                                subtitle = "Desaparece automáticamente al ver videos o jugar",
+                                checked = draftHideLandscape,
+                                onCheckedChange = { draftHideLandscape = it },
+                            )
+                            SwitchSettingRow(
+                                title = "Mostrar en reposo",
+                                subtitle = "Mantiene visible una píldora mínima aunque no haya actividad",
+                                checked = draftShowWhenIdle,
+                                onCheckedChange = { draftShowWhenIdle = it },
+                            )
+                            ApplyResetRow(
+                                resetLabel = "Reiniciar",
+                                applyLabel = "Aceptar",
+                                applyEnabled = motionDirty,
+                                onReset = {
+                                    draftExpansionStyle = defaults.expansionStyle
+                                    draftAnimSpeed = defaults.animationSpeed
+                                    draftEventDurationMs = defaults.eventDisplayDurationMs
+                                    draftHaptics = defaults.hapticFeedbackEnabled
+                                    draftAutoCollapse = defaults.autoCollapseEnabled
+                                    draftAutoCollapseDelayMs = defaults.autoCollapseDelayMs
+                                    draftTapOutside = defaults.tapOutsideToCollapse
+                                    draftHideLandscape = defaults.hideInLandscape
+                                    draftShowWhenIdle = defaults.showWhenIdle
+                                },
+                                onApply = {
+                                    viewModel.applyMotion(
+                                        expansionStyle = draftExpansionStyle,
+                                        animationSpeed = draftAnimSpeed,
+                                        eventDisplayDurationMs = draftEventDurationMs,
+                                        hapticFeedbackEnabled = draftHaptics,
+                                        autoCollapseEnabled = draftAutoCollapse,
+                                        autoCollapseDelayMs = draftAutoCollapseDelayMs,
+                                        tapOutsideToCollapse = draftTapOutside,
+                                        hideInLandscape = draftHideLandscape,
+                                        showWhenIdle = draftShowWhenIdle,
+                                    )
+                                },
+                            )
+                        }
+                    }
+                }
+
+                SettingsTab.MODULES -> {
+                    item(key = "modules_list", contentType = "card") {
+                        SectionCard(title = "Funciones activas") {
+                            FeatureId.entries.forEachIndexed { index, feature ->
+                                if (index > 0) {
+                                    HorizontalDivider(color = Color.White.copy(alpha = 0.05f))
+                                }
+                                SwitchSettingRow(
+                                    title = feature.title,
+                                    subtitle = feature.subtitle,
+                                    checked = settings.isFeatureEnabled(feature),
+                                    onCheckedChange = { enabled ->
+                                        viewModel.setFeatureEnabled(feature, enabled)
+                                        if (enabled && feature == FeatureId.CALLS && !perms.phoneStateGranted) {
+                                            onRequestPhoneState()
+                                        }
+                                    },
+                                )
+                            }
+                        }
+                    }
+
+                    item(key = "module_configs", contentType = "card") {
+                        val notifEnabled = settings.isFeatureEnabled(FeatureId.NOTIFICATIONS)
+                        val mediaBlocked = settings.excludedMediaPackages.size
+                        val notifBlocked = settings.excludedNotificationPackages.size
+                        SectionCard(title = "Filtros y comportamiento") {
+                            ActionSettingRow(
+                                icon = Icons.Rounded.Apps,
+                                title = "Apps de multimedia",
+                                subtitle = if (mediaBlocked == 0) {
+                                    "Todas las aplicaciones permitidas"
+                                } else {
+                                    "$mediaBlocked app(s) ocultadas"
+                                },
+                                onClick = {
+                                    viewModel.ensureAppsLoaded()
+                                    showMediaFilterDialog = true
+                                },
+                            )
+                            HorizontalDivider(color = Color.White.copy(alpha = 0.05f))
+                            SwitchSettingRow(
+                                title = "Mostrar título en píldora",
+                                subtitle = "Enseña el nombre de lo que se reproduce cuando la isla está contraída",
+                                checked = settings.showMediaTitleInCollapsed,
+                                onCheckedChange = viewModel::setShowMediaTitleInCollapsed,
+                            )
+                            if (notifEnabled) {
+                                HorizontalDivider(color = Color.White.copy(alpha = 0.05f))
+                                ActionSettingRow(
+                                    icon = Icons.Rounded.Apps,
+                                    title = "Apps de notificaciones",
+                                    subtitle = if (notifBlocked == 0) {
+                                        "Todas las aplicaciones permitidas"
+                                    } else {
+                                        "$notifBlocked app(s) ocultadas"
+                                    },
+                                    onClick = {
+                                        viewModel.ensureAppsLoaded()
+                                        showNotifFilterDialog = true
+                                    },
+                                )
+                                HorizontalDivider(color = Color.White.copy(alpha = 0.05f))
+                                SwitchSettingRow(
+                                    title = "Ocultar texto de notificaciones",
+                                    subtitle = "Solo muestra el nombre de la aplicación remitente",
+                                    checked = settings.hideNotificationContent,
+                                    onCheckedChange = viewModel::setHideNotificationContent,
+                                )
+                            }
+                            HorizontalDivider(color = Color.White.copy(alpha = 0.05f))
+                            SwitchSettingRow(
+                                title = "Mantener visible al cargar",
+                                subtitle = "Activada: fija hasta desconectar o cerrar con X. Desactivada: solo unos segundos al conectar.",
+                                checked = settings.showChargingPulse,
+                                onCheckedChange = viewModel::setShowChargingPulse,
+                            )
+                            HorizontalDivider(color = Color.White.copy(alpha = 0.05f))
+                            SwitchSettingRow(
+                                title = "Isla al cambiar volumen",
+                                subtitle = "Control rápido multimedia al usar botones físicos",
+                                checked = settings.showVolumeOverlayOnChange,
+                                onCheckedChange = viewModel::setShowVolumeOverlayOnChange,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ApplyResetRow(
+    resetLabel: String,
+    applyLabel: String,
+    applyEnabled: Boolean,
+    onReset: () -> Unit,
+    onApply: () -> Unit,
+) {
+    Spacer(modifier = Modifier.height(4.dp))
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        OutlinedButton(
+            onClick = onReset,
+            modifier = Modifier.weight(1f),
+        ) {
+            Icon(Icons.Rounded.RestartAlt, contentDescription = null, modifier = Modifier.size(16.dp))
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(resetLabel, fontSize = 12.sp)
+        }
+        Button(
+            onClick = onApply,
+            enabled = applyEnabled,
+            colors = ButtonDefaults.buttonColors(
+                containerColor = MaterialTheme.colorScheme.primary,
+                contentColor = MaterialTheme.colorScheme.onPrimary,
+            ),
+            modifier = Modifier.weight(1f),
+        ) {
+            Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(16.dp))
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(applyLabel, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+        }
+    }
+}
+
+@Composable
+private fun BentoQuickActions(
+    flashOn: Boolean,
+    flashAvailable: Boolean,
+    timerActive: Boolean,
+    stopwatchActive: Boolean,
+    recorderActive: Boolean,
+    onToggleFlashlight: () -> Unit,
+    onOpenTimer: () -> Unit,
+    onOpenStopwatch: () -> Unit,
+    onOpenRecorder: () -> Unit,
+    onShowVolume: () -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            BentoTile(
+                icon = Icons.Rounded.FlashlightOn,
+                title = "Linterna",
+                subtitle = when {
+                    !flashAvailable -> "No disponible"
+                    flashOn -> "Encendida"
+                    else -> "Apagada"
+                },
+                active = flashOn,
+                enabled = flashAvailable,
+                onClick = onToggleFlashlight,
+                modifier = Modifier.weight(1f),
+            )
+            BentoTile(
+                icon = Icons.Rounded.Mic,
+                title = "Grabadora",
+                subtitle = if (recorderActive) "Grabando en vivo" else "Abrir app nativa",
+                active = recorderActive,
+                onClick = onOpenRecorder,
+                modifier = Modifier.weight(1f),
+            )
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            BentoTile(
+                icon = Icons.Rounded.Schedule,
+                title = "Temporizador",
+                subtitle = if (timerActive) "Activo en reloj" else "Abrir Reloj",
+                active = timerActive,
+                onClick = onOpenTimer,
+                modifier = Modifier.weight(1f),
+            )
+            BentoTile(
+                icon = Icons.Rounded.Timer,
+                title = "Cronómetro",
+                subtitle = if (stopwatchActive) "Activo en reloj" else "Abrir Reloj",
+                active = stopwatchActive,
+                onClick = onOpenStopwatch,
+                modifier = Modifier.weight(1f),
+            )
+        }
+
+        FilledTonalButton(
+            onClick = onShowVolume,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Icon(Icons.AutoMirrored.Rounded.VolumeUp, contentDescription = null, modifier = Modifier.size(16.dp))
+            Spacer(modifier = Modifier.width(6.dp))
+            Text("Mostrar volumen en la isla", fontSize = 12.sp)
+        }
+    }
+}
+
+@Composable
+private fun BentoTile(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    active: Boolean,
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val accent = MaterialTheme.colorScheme.primary
+    val bg by animateColorAsState(
+        targetValue = if (active) accent else MaterialTheme.colorScheme.surface,
+        animationSpec = tween(180),
+        label = "bentoBg",
+    )
+    val contentColor by animateColorAsState(
+        targetValue = if (active) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface,
+        animationSpec = tween(180),
+        label = "bentoFg",
+    )
+    val borderColor = if (active) accent else Color.White.copy(alpha = 0.06f)
+
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(20.dp))
+            .background(if (enabled) bg else MaterialTheme.colorScheme.surface.copy(alpha = 0.5f))
+            .border(0.75.dp, borderColor, RoundedCornerShape(20.dp))
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(34.dp)
+                .clip(CircleShape)
+                .background(
+                    if (active) contentColor.copy(alpha = 0.20f) else accent.copy(alpha = 0.14f),
+                ),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = title,
+                tint = if (active) contentColor else accent,
+                modifier = Modifier.size(18.dp),
+            )
+        }
+
+        Column {
+            Text(
+                text = title,
+                color = contentColor,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Text(
+                text = subtitle,
+                color = contentColor.copy(alpha = 0.68f),
+                fontSize = 11.sp,
+            )
+        }
+    }
+}
+
+@Composable
+private fun PermissionsSectionCard(
+    perms: PermissionStatus,
+    showPhoneState: Boolean,
+    onGrantOverlay: () -> Unit,
+    onGrantNotifListener: () -> Unit,
+    onRequestPhoneState: () -> Unit,
+) {
+    SectionCard(title = "Permisos") {
+        PermissionRow(
+            title = "Superposición en pantalla",
+            reason = "Necesario para mostrar la isla encima de otras apps.",
+            granted = perms.canDrawOverlays,
+            actionLabel = "Activar",
+            onAction = onGrantOverlay,
+        )
+        HorizontalDivider(color = Color.White.copy(alpha = 0.05f))
+        PermissionRow(
+            title = "Notificaciones y multimedia",
+            reason = "Detecta música, temporizador, cronómetro y grabadora nativos.",
+            granted = perms.notificationListenerEnabled,
+            actionLabel = "Activar",
+            onAction = onGrantNotifListener,
+        )
+        if (showPhoneState) {
+            HorizontalDivider(color = Color.White.copy(alpha = 0.05f))
+            PermissionRow(
+                title = "Estado de llamadas",
+                reason = "Detecta llamadas entrantes o activas.",
+                granted = perms.phoneStateGranted,
+                actionLabel = "Permitir",
+                onAction = onRequestPhoneState,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ColorCustomizationCard(
+    bgArgb: Long,
+    accentArgb: Long,
+    transparency: Float,
+    dynamicColorMode: DynamicColorMode,
+    isDirty: Boolean,
+    onSelectBg: (Long) -> Unit,
+    onSelectAccent: (Long) -> Unit,
+    onTransparencyChange: (Float) -> Unit,
+    onSelectColorMode: (DynamicColorMode) -> Unit,
+    onDiscard: () -> Unit,
+    onApply: () -> Unit,
+) {
+    var activeTarget by rememberSaveable { mutableIntStateOf(1) }
+    val selectedArgb = if (activeTarget == 0) bgArgb else accentArgb
+
+    val initialHsv = remember(activeTarget) {
+        FloatArray(3).also {
+            android.graphics.Color.colorToHSV(selectedArgb.toInt(), it)
+        }
+    }
+    var hue by remember(activeTarget) { mutableFloatStateOf(initialHsv[0]) }
+    var sat by remember(activeTarget) { mutableFloatStateOf(initialHsv[1]) }
+    var value by remember(activeTarget) { mutableFloatStateOf(initialHsv[2]) }
+
+    LaunchedEffect(selectedArgb, activeTarget) {
+        val current = android.graphics.Color.HSVToColor(255, floatArrayOf(hue, sat, value)).toLong() and 0xFFFFFFFFL
+        if (current != selectedArgb) {
+            val next = FloatArray(3)
+            android.graphics.Color.colorToHSV(selectedArgb.toInt(), next)
+            hue = next[0]
+            sat = next[1]
+            value = next[2]
+        }
+    }
+
+    fun emitColor(h: Float, s: Float, v: Float) {
+        val argb = android.graphics.Color.HSVToColor(255, floatArrayOf(h, s, v)).toLong() and 0xFFFFFFFFL
+        if (activeTarget == 0) onSelectBg(argb) else onSelectAccent(argb)
+    }
+
+    val livePreviewColors = buildIslandColors(
+        background = Color(bgArgb),
+        accent = Color(accentArgb),
+    )
+    val ratio = contrastRatio(livePreviewColors.onSurface, livePreviewColors.background)
+
+    SectionCard(title = "Paleta de colores") {
+        Text(
+            text = "Modo de color",
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            DynamicColorMode.entries.forEach { mode ->
+                SelectableOptionRow(
+                    title = mode.label,
+                    subtitle = mode.description,
+                    selected = dynamicColorMode == mode,
+                    accentColor = MaterialTheme.colorScheme.primary,
+                    onClick = { onSelectColorMode(mode) },
+                )
+            }
+        }
+
+        HorizontalDivider(color = Color.White.copy(alpha = 0.06f))
+
+        if (dynamicColorMode == DynamicColorMode.PER_APP) {
+            Text(
+                text = "Cada módulo usa su color propio automáticamente:",
+                fontSize = 12.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            val appSwatches = listOf(
+                "Música" to Color(0xFF38BDF8) to "Cover de la canción",
+                "Grabadora" to Color(0xFFEF4444) to "Rojo grabadora",
+                "Carga" to Color(0xFF4ADE80) to "Verde batería",
+                "Cronómetro" to Color(0xFFA855F7) to "Morado reloj",
+                "Temporizador" to Color(0xFF7C5CFF) to "Violeta reloj",
+                "Linterna" to Color(0xFFFBBF24) to "Ámbar",
+                "Volumen" to Color(0xFF38BDF8) to "Azul",
+            )
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                appSwatches.forEach { (pair, desc) ->
+                    val (label, swatchColor) = pair
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color.White.copy(alpha = 0.04f))
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(12.dp)
+                                    .clip(CircleShape)
+                                    .background(swatchColor),
+                            )
+                            Text(text = label, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                        }
+                        Text(
+                            text = desc,
+                            fontSize = 11.sp,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+        } else {
+            // Curated presets (Manual mode)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                CuratedThemePresets.forEach { preset ->
+                    val isSelected = bgArgb == preset.backgroundArgb && accentArgb == preset.accentArgb
+                    Row(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(
+                                if (isSelected) {
+                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+                                } else {
+                                    Color.White.copy(alpha = 0.04f)
+                                },
+                            )
+                            .border(
+                                width = 0.9.dp,
+                                color = if (isSelected) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    Color.White.copy(alpha = 0.08f)
+                                },
+                                shape = CircleShape,
+                            )
+                            .clickable {
+                                onSelectBg(preset.backgroundArgb)
+                                onSelectAccent(preset.accentArgb)
+                            }
+                            .padding(horizontal = 10.dp, vertical = 7.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(16.dp)
+                                .clip(CircleShape)
+                                .background(Color(preset.backgroundArgb))
+                                .border(2.dp, Color(preset.accentArgb), CircleShape),
+                        )
+                        Text(
+                            text = preset.name,
+                            fontSize = 11.sp,
+                            fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                            color = if (isSelected) {
+                                MaterialTheme.colorScheme.onSurface
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                        )
+                    }
+                }
+            }
+
+            // Contrast badge
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(livePreviewColors.background)
+                    .border(0.75.dp, livePreviewColors.borderColor, RoundedCornerShape(14.dp))
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column {
+                    Text(
+                        text = "Contraste automático",
+                        color = livePreviewColors.onSurface,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                    )
+                    Text(
+                        text = "Ratio %.1f:1 · Legible".format(ratio),
+                        color = livePreviewColors.onSurfaceMuted,
+                        fontSize = 10.sp,
+                    )
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Box(
+                        modifier = Modifier
+                            .size(28.dp)
+                            .clip(CircleShape)
+                            .background(livePreviewColors.accent),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.FlashlightOn,
+                            contentDescription = null,
+                            tint = livePreviewColors.onAccent,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(28.dp)
+                            .clip(CircleShape)
+                            .background(livePreviewColors.chipBackground),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Pause,
+                            contentDescription = null,
+                            tint = livePreviewColors.accentOnSurface,
+                            modifier = Modifier.size(16.dp),
+                        )
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                ColorTargetChip(
+                    label = "Fondo",
+                    color = Color(bgArgb),
+                    selected = activeTarget == 0,
+                    onClick = { activeTarget = 0 },
+                    modifier = Modifier.weight(1f),
+                )
+                ColorTargetChip(
+                    label = "Acento global",
+                    color = Color(accentArgb),
+                    selected = activeTarget == 1,
+                    onClick = { activeTarget = 1 },
+                    modifier = Modifier.weight(1f),
+                )
+            }
+
+            val pureHueColor = Color(android.graphics.Color.HSVToColor(255, floatArrayOf(hue, 1f, 1f)))
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(148.dp)
+                    .clip(RoundedCornerShape(16.dp))
+                    .border(0.75.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(16.dp)),
+            ) {
+                Canvas(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .pointerInput(activeTarget, hue) {
+                            detectTapGestures { offset ->
+                                val s = (offset.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                                val v = (1f - offset.y / size.height.coerceAtLeast(1)).coerceIn(0f, 1f)
+                                sat = s
+                                value = v
+                                emitColor(hue, s, v)
+                            }
+                        }
+                        .pointerInput(activeTarget, hue) {
+                            detectDragGestures { change, _ ->
+                                change.consume()
+                                val s = (change.position.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)
+                                val v = (1f - change.position.y / size.height.coerceAtLeast(1)).coerceIn(0f, 1f)
+                                sat = s
+                                value = v
+                                emitColor(hue, s, v)
+                            }
+                        },
+                ) {
+                    drawRect(
+                        brush = Brush.horizontalGradient(
+                            colors = listOf(Color.White, pureHueColor),
+                        ),
+                    )
+                    drawRect(
+                        brush = Brush.verticalGradient(
+                            colors = listOf(Color.Transparent, Color.Black),
+                        ),
+                    )
+                    val cx = sat * size.width
+                    val cy = (1f - value) * size.height
+                    drawCircle(
+                        color = Color.White,
+                        radius = 8.dp.toPx(),
+                        center = Offset(cx, cy),
+                        style = Stroke(width = 2.dp.toPx()),
+                    )
+                    drawCircle(
+                        color = Color.Black.copy(alpha = 0.45f),
+                        radius = 9.5.dp.toPx(),
+                        center = Offset(cx, cy),
+                        style = Stroke(width = 1.dp.toPx()),
+                    )
+                }
+            }
+
+            val hueSpectrum = remember {
+                listOf(
+                    Color.Red,
+                    Color.Yellow,
+                    Color.Green,
+                    Color.Cyan,
+                    Color.Blue,
+                    Color.Magenta,
+                    Color.Red,
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(22.dp)
+                    .clip(CircleShape)
+                    .border(0.75.dp, Color.White.copy(alpha = 0.14f), CircleShape),
+            ) {
+                Canvas(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .pointerInput(activeTarget) {
+                            detectTapGestures { offset ->
+                                val h = ((offset.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)) * 360f
+                                hue = h
+                                emitColor(h, sat, value)
+                            }
+                        }
+                        .pointerInput(activeTarget) {
+                            detectDragGestures { change, _ ->
+                                change.consume()
+                                val h = ((change.position.x / size.width.coerceAtLeast(1)).coerceIn(0f, 1f)) * 360f
+                                hue = h
+                                emitColor(h, sat, value)
+                            }
+                        },
+                ) {
+                    drawRect(brush = Brush.horizontalGradient(colors = hueSpectrum))
+                    val hx = (hue / 360f).coerceIn(0f, 1f) * size.width
+                    drawCircle(
+                        color = Color.White,
+                        radius = 8.dp.toPx(),
+                        center = Offset(hx, size.height * 0.5f),
+                        style = Stroke(width = 2.2.dp.toPx()),
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(20.dp)
+                            .clip(CircleShape)
+                            .background(Color(selectedArgb))
+                            .border(1.dp, Color.White.copy(alpha = 0.35f), CircleShape),
+                    )
+                    Text(
+                        text = "#%06X".format(selectedArgb and 0xFFFFFFL),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+
+                if (isDirty) {
+                    Text(
+                        text = "Sin guardar",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color(0xFFF59E0B),
+                    )
+                }
+            }
+        }
+
+        SliderSettingRow(
+            title = "Opacidad de fondo",
+            valueLabel = "${(transparency * 100).roundToInt()}%",
+            value = transparency,
+            valueRange = 0.35f..1.0f,
+            onValueChange = onTransparencyChange,
+        )
+
+        ApplyResetRow(
+            resetLabel = "Descartar",
+            applyLabel = "Aceptar colores",
+            applyEnabled = isDirty,
+            onReset = onDiscard,
+            onApply = onApply,
+        )
+    }
+}
+
+@Composable
+private fun ColorTargetChip(
+    label: String,
+    color: Color,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier
+            .clip(RoundedCornerShape(14.dp))
+            .background(
+                if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.14f) else Color.White.copy(alpha = 0.03f),
+            )
+            .border(
+                width = 0.9.dp,
+                color = if (selected) MaterialTheme.colorScheme.primary else Color.White.copy(alpha = 0.08f),
+                shape = RoundedCornerShape(14.dp),
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(16.dp)
+                .clip(CircleShape)
+                .background(color)
+                .border(0.75.dp, Color.White.copy(alpha = 0.35f), CircleShape),
+        )
+        Text(
+            text = label,
+            fontSize = 12.sp,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            color = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+private fun SectionCard(
+    title: String,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(22.dp))
+            .background(MaterialTheme.colorScheme.surface)
+            .border(0.75.dp, Color.White.copy(alpha = 0.06f), RoundedCornerShape(22.dp))
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+        content()
+    }
+}
+
+@Composable
+private fun ActionSettingRow(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit,
+) {
+    val primary = MaterialTheme.colorScheme.primary
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick)
+            .padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Row(
+            modifier = Modifier.weight(1f).padding(end = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(primary.copy(alpha = 0.14f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = primary,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+            Spacer(modifier = Modifier.width(12.dp))
+            Column {
+                Text(text = title, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                Text(
+                    text = subtitle,
+                    fontSize = 12.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+        Icon(
+            imageVector = Icons.Rounded.ChevronRight,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(20.dp),
+        )
+    }
+}
+
+@Composable
+private fun SwitchSettingRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    val primary = MaterialTheme.colorScheme.primary
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onCheckedChange(!checked) }
+            .padding(vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+            Text(text = title, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+            Text(
+                text = subtitle,
+                fontSize = 12.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                checkedTrackColor = primary,
+            ),
+        )
+    }
+}
+
+@Composable
+private fun SliderSettingRow(
+    title: String,
+    valueLabel: String,
+    value: Float,
+    valueRange: ClosedFloatingPointRange<Float>,
+    onValueChange: (Float) -> Unit,
+) {
+    val primary = MaterialTheme.colorScheme.primary
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(text = title, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+            Text(
+                text = valueLabel,
+                fontSize = 13.sp,
+                color = primary,
+                fontWeight = FontWeight.SemiBold,
+            )
+        }
+        Slider(
+            value = value,
+            onValueChange = onValueChange,
+            valueRange = valueRange,
+            colors = SliderDefaults.colors(
+                thumbColor = primary,
+                activeTrackColor = primary,
+                inactiveTrackColor = Color.White.copy(alpha = 0.14f),
+            ),
+        )
+    }
+}
+
+@Composable
+private fun SelectableOptionRow(
+    title: String,
+    subtitle: String,
+    selected: Boolean,
+    accentColor: Color,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(
+                if (selected) accentColor.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.03f),
+            )
+            .border(
+                width = 0.9.dp,
+                color = if (selected) accentColor.copy(alpha = 0.65f) else Color.Transparent,
+                shape = RoundedCornerShape(14.dp),
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+            Text(text = title, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            Text(
+                text = subtitle,
+                fontSize = 12.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        if (selected) {
+            Icon(
+                imageVector = Icons.Rounded.CheckCircle,
+                contentDescription = "Seleccionado",
+                tint = accentColor,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun PermissionRow(
+    title: String,
+    reason: String,
+    granted: Boolean,
+    actionLabel: String,
+    onAction: () -> Unit,
+) {
+    val primary = MaterialTheme.colorScheme.primary
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Row(
+            modifier = Modifier.weight(1f).padding(end = 10.dp),
+            verticalAlignment = Alignment.Top,
+        ) {
+            Icon(
+                imageVector = if (granted) Icons.Rounded.CheckCircle else Icons.Rounded.WarningAmber,
+                contentDescription = null,
+                tint = if (granted) primary else Color(0xFFF59E0B),
+                modifier = Modifier.padding(top = 2.dp).size(18.dp),
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Column {
+                Text(text = title, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                Text(
+                    text = reason,
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+
+        if (granted) {
+            Text(
+                text = "Activo",
+                color = primary,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+        } else {
+            FilledTonalButton(
+                onClick = onAction,
+                colors = ButtonDefaults.filledTonalButtonColors(
+                    containerColor = primary.copy(alpha = 0.18f),
+                    contentColor = primary,
+                ),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+            ) {
+                Text(actionLabel, fontSize = 12.sp)
+            }
+        }
+    }
+}

@@ -1,0 +1,405 @@
+package com.statusisland.app.settings
+
+import android.app.Application
+import android.provider.Settings
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.statusisland.app.app.StatusIslandApplication
+import com.statusisland.app.core.model.DynamicColorMode
+import com.statusisland.app.core.model.ExpansionStyle
+import com.statusisland.app.core.model.FeatureId
+import com.statusisland.app.core.model.IslandSettings
+import com.statusisland.app.core.model.IslandStyle
+import com.statusisland.app.core.permissions.PermissionStatus
+import com.statusisland.app.events.IslandUiState
+import com.statusisland.app.features.battery.BatteryPayload
+import com.statusisland.app.features.live.LiveNotificationClassifier
+import com.statusisland.app.features.live.MirroredLiveKind
+import com.statusisland.app.features.live.MirroredLivePayload
+import com.statusisland.app.features.media.MediaPayload
+import com.statusisland.app.island.IslandEvent
+import com.statusisland.app.island.IslandPresentation
+import com.statusisland.app.island.IslandPriority
+import com.statusisland.app.overlay.IslandOverlayService
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+enum class PreviewSample(val label: String) {
+    MEDIA("Música"),
+    RECORDER("Grabación"),
+    BATTERY("Batería"),
+    TIMER("Temporizador"),
+    VOLUME("Volumen"),
+}
+
+class SettingsViewModel(application: Application) : AndroidViewModel(application) {
+
+    private val app = application as StatusIslandApplication
+    val graph = app.graph
+    private val repo = graph.settingsRepository
+    private val permissions = graph.permissionManager
+
+    val settings: StateFlow<IslandSettings> = graph.settingsState
+    val permissionStatus: StateFlow<PermissionStatus> = permissions.status
+
+    val flashlightState = graph.flashlightModule.state
+    val batteryState = graph.batteryModule.batteryState
+    val volumeState = graph.volumeModule.volumeState
+    val timerState = graph.timerModule.timerState
+    val stopwatchState = graph.stopwatchModule.state
+    val recorderState = graph.recorderModule.state
+
+    private val _previewSample = MutableStateFlow(PreviewSample.MEDIA)
+    val previewSample: StateFlow<PreviewSample> = _previewSample.asStateFlow()
+
+    private val _previewExpanded = MutableStateFlow(false)
+    val previewExpanded: StateFlow<Boolean> = _previewExpanded.asStateFlow()
+
+    private val _previewStacked = MutableStateFlow(false)
+    val previewStacked: StateFlow<Boolean> = _previewStacked.asStateFlow()
+
+    private val _installedApps = MutableStateFlow<List<InstalledAppInfo>>(emptyList())
+    val installedApps: StateFlow<List<InstalledAppInfo>> = _installedApps.asStateFlow()
+
+    private val _isLoadingApps = MutableStateFlow(false)
+    val isLoadingApps: StateFlow<Boolean> = _isLoadingApps.asStateFlow()
+
+    init {
+        graph.eventManager.start()
+        refreshPermissionsAndOverlay()
+    }
+
+    fun refreshPermissionsAndOverlay() {
+        permissions.refresh()
+        graph.mediaModule.refreshSessions()
+        graph.callModule.refreshPermissions()
+        val current = settings.value
+        if (current.isIslandEnabled && Settings.canDrawOverlays(app)) {
+            IslandOverlayService.start(app)
+        }
+    }
+
+    fun setIslandEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            repo.setIslandEnabled(enabled)
+            if (enabled) {
+                if (Settings.canDrawOverlays(app)) {
+                    IslandOverlayService.start(app)
+                }
+            } else {
+                IslandOverlayService.stop(app)
+            }
+        }
+    }
+
+    fun publishLiveDraft(draft: IslandSettings?) {
+        graph.liveDraftOverride.value = draft
+    }
+
+    fun clearLiveDraft() {
+        graph.liveDraftOverride.value = null
+    }
+
+    fun setStartOnBoot(enabled: Boolean) = viewModelScope.launch { repo.setStartOnBoot(enabled) }
+
+    fun applyAllDrafts(draft: IslandSettings) = viewModelScope.launch {
+        repo.applyColors(
+            backgroundArgb = draft.backgroundColorArgb,
+            accentArgb = draft.accentColorArgb,
+            transparency = draft.transparency,
+            dynamicColorMode = draft.dynamicColorMode,
+        )
+        repo.applyGeometry(
+            collapsedWidthDp = draft.collapsedWidthDp,
+            collapsedHeightDp = draft.collapsedHeightDp,
+            verticalOffsetDp = draft.verticalOffsetDp,
+            horizontalOffsetDp = draft.horizontalOffsetDp,
+            cornerRadiusDp = draft.cornerRadiusDp,
+            iconSizeDp = draft.iconSizeDp,
+        )
+        repo.applyMotion(
+            expansionStyle = draft.expansionStyle,
+            animationSpeed = draft.animationSpeed,
+            eventDisplayDurationMs = draft.eventDisplayDurationMs,
+            hapticFeedbackEnabled = draft.hapticFeedbackEnabled,
+            autoCollapseEnabled = draft.autoCollapseEnabled,
+            autoCollapseDelayMs = draft.autoCollapseDelayMs,
+            tapOutsideToCollapse = draft.tapOutsideToCollapse,
+            hideInLandscape = draft.hideInLandscape,
+            showWhenIdle = draft.showWhenIdle,
+        )
+        graph.liveDraftOverride.value = null
+    }
+
+    fun applyColors(
+        backgroundArgb: Long,
+        accentArgb: Long,
+        transparency: Float,
+        dynamicColorMode: DynamicColorMode,
+    ) = viewModelScope.launch {
+        repo.applyColors(backgroundArgb, accentArgb, transparency, dynamicColorMode)
+        graph.liveDraftOverride.value = null
+    }
+
+    fun applyGeometry(
+        collapsedWidthDp: Float,
+        collapsedHeightDp: Float,
+        verticalOffsetDp: Float,
+        horizontalOffsetDp: Float,
+        cornerRadiusDp: Float,
+        iconSizeDp: Float,
+    ) = viewModelScope.launch {
+        repo.applyGeometry(
+            collapsedWidthDp = collapsedWidthDp,
+            collapsedHeightDp = collapsedHeightDp,
+            verticalOffsetDp = verticalOffsetDp,
+            horizontalOffsetDp = horizontalOffsetDp,
+            cornerRadiusDp = cornerRadiusDp,
+            iconSizeDp = iconSizeDp,
+        )
+        graph.liveDraftOverride.value = null
+    }
+
+    fun applyMotion(
+        expansionStyle: ExpansionStyle,
+        animationSpeed: Float,
+        eventDisplayDurationMs: Long,
+        hapticFeedbackEnabled: Boolean,
+        autoCollapseEnabled: Boolean,
+        autoCollapseDelayMs: Long,
+        tapOutsideToCollapse: Boolean,
+        hideInLandscape: Boolean,
+        showWhenIdle: Boolean,
+    ) = viewModelScope.launch {
+        repo.applyMotion(
+            expansionStyle = expansionStyle,
+            animationSpeed = animationSpeed,
+            eventDisplayDurationMs = eventDisplayDurationMs,
+            hapticFeedbackEnabled = hapticFeedbackEnabled,
+            autoCollapseEnabled = autoCollapseEnabled,
+            autoCollapseDelayMs = autoCollapseDelayMs,
+            tapOutsideToCollapse = tapOutsideToCollapse,
+            hideInLandscape = hideInLandscape,
+            showWhenIdle = showWhenIdle,
+        )
+        graph.liveDraftOverride.value = null
+    }
+
+    fun setShowCollapsedProgressRing(enabled: Boolean) = viewModelScope.launch { repo.setShowCollapsedProgressRing(enabled) }
+
+    fun setMediaAppAllowed(packageName: String, allowed: Boolean) = viewModelScope.launch {
+        repo.setMediaAppAllowed(packageName, allowed)
+        graph.mediaModule.refreshSessions()
+    }
+
+    fun setAllMediaAppsAllowed(packages: Set<String>, allowed: Boolean) = viewModelScope.launch {
+        repo.setAllMediaAppsAllowed(packages, allowed)
+        graph.mediaModule.refreshSessions()
+    }
+
+    fun setNotificationAppAllowed(packageName: String, allowed: Boolean) = viewModelScope.launch {
+        repo.setNotificationAppAllowed(packageName, allowed)
+    }
+
+    fun setAllNotificationAppsAllowed(packages: Set<String>, allowed: Boolean) = viewModelScope.launch {
+        repo.setAllNotificationAppsAllowed(packages, allowed)
+    }
+
+    fun ensureAppsLoaded() {
+        if (_installedApps.value.isNotEmpty() || _isLoadingApps.value) return
+        viewModelScope.launch {
+            _isLoadingApps.value = true
+            val loaded = withContext(Dispatchers.IO) { loadInstalledApps(app) }
+            _installedApps.value = loaded
+            _isLoadingApps.value = false
+        }
+    }
+
+    fun setIslandStyle(style: IslandStyle) = viewModelScope.launch { repo.setIslandStyle(style) }
+    fun setFeatureEnabled(id: FeatureId, enabled: Boolean) = viewModelScope.launch { repo.setFeatureEnabled(id, enabled) }
+    fun setShowMediaTitleInCollapsed(show: Boolean) = viewModelScope.launch { repo.setShowMediaTitleInCollapsed(show) }
+    fun setHideNotificationContent(hide: Boolean) = viewModelScope.launch { repo.setHideNotificationContent(hide) }
+    fun setShowChargingPulse(show: Boolean) = viewModelScope.launch { repo.setShowChargingPulse(show) }
+    fun setShowVolumeOverlayOnChange(show: Boolean) = viewModelScope.launch { repo.setShowVolumeOverlayOnChange(show) }
+    fun resetDefaults() = viewModelScope.launch { repo.resetDefaults() }
+
+    fun selectPreviewSample(sample: PreviewSample) {
+        _previewSample.value = sample
+    }
+
+    fun nextPreviewSample() {
+        val entries = PreviewSample.entries
+        val idx = entries.indexOf(_previewSample.value)
+        _previewSample.value = entries[(idx + 1) % entries.size]
+    }
+
+    fun previousPreviewSample() {
+        val entries = PreviewSample.entries
+        val idx = entries.indexOf(_previewSample.value)
+        _previewSample.value = entries[(idx - 1 + entries.size) % entries.size]
+    }
+
+    fun togglePreviewExpanded() {
+        if (_previewStacked.value) {
+            _previewStacked.value = false
+            _previewExpanded.value = false
+        } else {
+            _previewExpanded.value = !_previewExpanded.value
+        }
+    }
+
+    fun openPreviewStack() {
+        _previewExpanded.value = false
+        _previewStacked.value = true
+    }
+
+    fun togglePreviewStacked() {
+        if (_previewStacked.value) {
+            _previewStacked.value = false
+        } else {
+            _previewExpanded.value = false
+            _previewStacked.value = true
+        }
+    }
+
+    fun collapsePreview() {
+        _previewExpanded.value = false
+        _previewStacked.value = false
+    }
+
+    fun buildPreviewUiState(
+        sample: PreviewSample,
+        expanded: Boolean,
+        stacked: Boolean = false,
+    ): IslandUiState {
+        val presentation = when {
+            stacked -> IslandPresentation.STACKED
+            expanded -> IslandPresentation.EXPANDED
+            else -> IslandPresentation.COLLAPSED
+        }
+        val sampleEvents = PreviewSample.entries.map { item ->
+            previewEventFor(item)
+        }
+        val selected = sampleEvents.first { it.id == "preview_${sample.name.lowercase()}" }
+
+        return IslandUiState(
+            primaryEvent = selected,
+            activeEvents = sampleEvents,
+            presentation = presentation,
+        )
+    }
+
+    private fun previewEventFor(sample: PreviewSample): IslandEvent = when (sample) {
+        PreviewSample.MEDIA -> IslandEvent(
+            id = "preview_media",
+            featureId = FeatureId.MEDIA,
+            priority = IslandPriority.MEDIUM,
+            timestampMs = 1L,
+            isOngoing = true,
+            payload = MediaPayload(
+                sessionId = "preview",
+                title = "Midnight",
+                artist = "Synthwave Collective",
+                album = "Orbit",
+                appName = "Reproductor",
+                packageName = app.packageName,
+                artwork = null,
+                appIcon = null,
+                isPlaying = true,
+                positionMs = 74_000L,
+                durationMs = 210_000L,
+                appAccentArgb = 0xFF1DB954L,
+                artworkAccentArgb = 0xFF38BDF8L,
+            ),
+        )
+        PreviewSample.RECORDER -> IslandEvent(
+            id = "preview_recorder",
+            featureId = FeatureId.RECORDER,
+            priority = IslandPriority.HIGH,
+            timestampMs = 1L,
+            isOngoing = true,
+            payload = recorderState.value ?: MirroredLivePayload(
+                kind = MirroredLiveKind.RECORDER,
+                key = "preview_rec",
+                packageName = "com.sec.android.app.voicenote",
+                appName = "Grabadora",
+                appIcon = null,
+                title = "Grabando",
+                subtitle = "Nota de voz",
+                usesChronometer = false,
+                isCountDown = false,
+                baseTimeWallMs = 0L,
+                isPaused = false,
+                actions = emptyList(),
+                contentIntent = null,
+                postTimeMs = 1L,
+            ),
+        )
+        PreviewSample.BATTERY -> {
+            val payload = batteryState.value ?: BatteryPayload(
+                percentage = 76,
+                isCharging = true,
+                isFull = false,
+                chargeSource = "Carga rápida AC",
+                temperatureCelsius = 31.5f,
+                voltageVolts = 4.10f,
+                estimatedWatts = 24.0f,
+                timeRemainingMinutes = 45,
+                healthLabel = "Buena",
+                isPlugBurst = true,
+            )
+            IslandEvent(
+                id = "preview_battery",
+                featureId = FeatureId.BATTERY,
+                priority = IslandPriority.HIGH,
+                timestampMs = 1L,
+                isOngoing = true,
+                collapsedProgress = (payload.percentage / 100f).coerceIn(0f, 1f),
+                collapsedProgressColorArgb = 0xFF4ADE80L,
+                payload = payload,
+            )
+        }
+        PreviewSample.TIMER -> IslandEvent(
+            id = "preview_timer",
+            featureId = FeatureId.TIMER,
+            priority = IslandPriority.HIGH,
+            timestampMs = 1L,
+            isOngoing = true,
+            payload = timerState.value ?: MirroredLivePayload(
+                kind = MirroredLiveKind.TIMER,
+                key = "preview_timer",
+                packageName = "com.sec.android.app.clockpackage",
+                appName = "Reloj",
+                appIcon = null,
+                title = "Temporizador",
+                subtitle = "03:05",
+                usesChronometer = false,
+                isCountDown = true,
+                baseTimeWallMs = 0L,
+                isPaused = false,
+                actions = emptyList(),
+                contentIntent = null,
+                postTimeMs = 1L,
+            ),
+        )
+        PreviewSample.VOLUME -> IslandEvent(
+            id = "preview_volume",
+            featureId = FeatureId.VOLUME,
+            priority = IslandPriority.HIGH,
+            timestampMs = 1L,
+            isOngoing = false,
+            payload = volumeState.value,
+        )
+    }
+
+    // Quick tools delegating to real device capabilities / native apps
+    fun toggleFlashlight() = graph.flashlightModule.toggle()
+    fun showVolumeHud() = graph.volumeModule.showCurrentInIsland()
+    fun openClockTimers() = LiveNotificationClassifier.openSystemClockTimer(app)
+    fun openClockApp() = LiveNotificationClassifier.openSystemClockApp(app)
+    fun openRecorderApp() = LiveNotificationClassifier.openSystemRecorderApp(app)
+}
