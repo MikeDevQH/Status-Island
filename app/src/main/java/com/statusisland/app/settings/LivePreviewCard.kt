@@ -17,9 +17,16 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.FlashlightOn
+import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -29,9 +36,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.statusisland.app.core.model.FeatureId
 import com.statusisland.app.core.model.IslandSettings
 import com.statusisland.app.events.IslandUiState
 import com.statusisland.app.island.FeatureRegistry
+import com.statusisland.app.overlay.IslandQuickAction
 import com.statusisland.app.overlay.StatusIslandContainer
 import kotlin.math.roundToInt
 
@@ -114,10 +123,21 @@ fun LiveIslandPreviewCard(
 
                 Spacer(modifier = Modifier.height(settings.verticalOffsetDp.coerceAtLeast(0f).dp / 2.2f))
 
+                val previewQuickActions = remember {
+                    listOf(
+                        IslandQuickAction("p_flash", FeatureId.FLASHLIGHT, "Linterna", Icons.Rounded.FlashlightOn) {},
+                        IslandQuickAction("p_rec", FeatureId.RECORDER, "Grabar", Icons.Rounded.Mic) {},
+                        IslandQuickAction("p_timer", FeatureId.TIMER, "Timer", Icons.Rounded.Schedule) {},
+                        IslandQuickAction("p_sw", FeatureId.STOPWATCH, "Crono", Icons.Rounded.Timer) {},
+                        IslandQuickAction("p_vol", FeatureId.VOLUME, "Volumen", Icons.AutoMirrored.Rounded.VolumeUp) {},
+                    )
+                }
+
                 StatusIslandContainer(
                     uiState = previewState,
                     settings = settings,
                     registry = registry,
+                    quickActions = previewQuickActions,
                     onToggleExpand = onToggleExpand,
                     onOpenStack = onOpenStack,
                     onCollapse = onCollapse,

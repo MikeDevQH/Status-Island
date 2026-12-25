@@ -11,7 +11,6 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.statusisland.app.core.model.DynamicColorMode
-import com.statusisland.app.core.model.ExpansionStyle
 import com.statusisland.app.core.model.FeatureId
 import com.statusisland.app.core.model.IslandSettings
 import com.statusisland.app.core.model.IslandStyle
@@ -39,17 +38,16 @@ class SettingsRepository(private val context: Context) {
         val DYNAMIC_COLOR_MODE = stringPreferencesKey("dynamic_color_mode")
         val TRANSPARENCY = floatPreferencesKey("transparency")
         val ICON_SIZE_DP = floatPreferencesKey("icon_size_dp")
-        val ANIMATION_SPEED = floatPreferencesKey("animation_speed")
         val EVENT_DISPLAY_DURATION_MS = longPreferencesKey("event_display_duration_ms")
         val AUTO_COLLAPSE_ENABLED = booleanPreferencesKey("auto_collapse_enabled")
         val AUTO_COLLAPSE_DELAY_MS = longPreferencesKey("auto_collapse_delay_ms")
         val TAP_OUTSIDE_TO_COLLAPSE = booleanPreferencesKey("tap_outside_to_collapse")
+        val SWIPE_DOWN_QUICK_ACCESS = booleanPreferencesKey("swipe_down_quick_access")
         val KEEP_EXPANDED_ON_INTERACTION = booleanPreferencesKey("keep_expanded_on_interaction")
         val SHOW_COLLAPSED_PROGRESS_RING = booleanPreferencesKey("show_collapsed_progress_ring")
         val SHOW_WHEN_IDLE = booleanPreferencesKey("show_when_idle")
         val HIDE_IN_LANDSCAPE = booleanPreferencesKey("hide_in_landscape")
         val ISLAND_STYLE = stringPreferencesKey("island_style")
-        val EXPANSION_STYLE = stringPreferencesKey("expansion_style")
         val HIDE_NOTIFICATION_CONTENT = booleanPreferencesKey("hide_notification_content")
         val SHOW_MEDIA_TITLE_IN_COLLAPSED = booleanPreferencesKey("show_media_title_in_collapsed")
         val SHOW_CHARGING_PULSE = booleanPreferencesKey("show_charging_pulse")
@@ -99,8 +97,6 @@ class SettingsRepository(private val context: Context) {
                     .coerceIn(0.35f, 1.0f),
                 iconSizeDp = (prefs[Keys.ICON_SIZE_DP] ?: defaults.iconSizeDp)
                     .coerceIn(12f, 28f),
-                animationSpeed = (prefs[Keys.ANIMATION_SPEED] ?: defaults.animationSpeed)
-                    .coerceIn(0.5f, 2.0f),
                 eventDisplayDurationMs = (prefs[Keys.EVENT_DISPLAY_DURATION_MS]
                     ?: defaults.eventDisplayDurationMs).coerceIn(2000L, 12000L),
                 autoCollapseEnabled = prefs[Keys.AUTO_COLLAPSE_ENABLED]
@@ -109,6 +105,8 @@ class SettingsRepository(private val context: Context) {
                     ?: defaults.autoCollapseDelayMs).coerceIn(2500L, 20000L),
                 tapOutsideToCollapse = prefs[Keys.TAP_OUTSIDE_TO_COLLAPSE]
                     ?: defaults.tapOutsideToCollapse,
+                swipeDownQuickAccessEnabled = prefs[Keys.SWIPE_DOWN_QUICK_ACCESS]
+                    ?: defaults.swipeDownQuickAccessEnabled,
                 keepExpandedOnInteraction = prefs[Keys.KEEP_EXPANDED_ON_INTERACTION]
                     ?: defaults.keepExpandedOnInteraction,
                 showCollapsedProgressRing = prefs[Keys.SHOW_COLLAPSED_PROGRESS_RING]
@@ -116,7 +114,6 @@ class SettingsRepository(private val context: Context) {
                 showWhenIdle = prefs[Keys.SHOW_WHEN_IDLE] ?: defaults.showWhenIdle,
                 hideInLandscape = prefs[Keys.HIDE_IN_LANDSCAPE] ?: defaults.hideInLandscape,
                 islandStyle = migrateIslandStyle(prefs[Keys.ISLAND_STYLE]) ?: defaults.islandStyle,
-                expansionStyle = migrateExpansionStyle(prefs[Keys.EXPANSION_STYLE]) ?: defaults.expansionStyle,
                 hideNotificationContent = prefs[Keys.HIDE_NOTIFICATION_CONTENT]
                     ?: defaults.hideNotificationContent,
                 showMediaTitleInCollapsed = prefs[Keys.SHOW_MEDIA_TITLE_IN_COLLAPSED]
@@ -147,17 +144,6 @@ class SettingsRepository(private val context: Context) {
             "GLASS_EDGE" -> IslandStyle.LIQUID_GLASS
             "CLASSIC_PILL" -> IslandStyle.OBSIDIAN_EDGE
             "COMPACT_DOT" -> IslandStyle.FROST_CAPSULE
-            else -> null
-        }
-    }
-
-    private fun migrateExpansionStyle(name: String?): ExpansionStyle? {
-        if (name == null) return null
-        ExpansionStyle.entries.firstOrNull { it.name == name }?.let { return it }
-        return when (name) {
-            "SPRING_BOUNCE" -> ExpansionStyle.ELASTIC_APPLE
-            "SMOOTH_EASE" -> ExpansionStyle.FLUID_MORPH
-            "SNAPPY_TIGHT" -> ExpansionStyle.INSTANT_SILK
             else -> null
         }
     }
@@ -204,22 +190,20 @@ class SettingsRepository(private val context: Context) {
     }
 
     suspend fun applyMotion(
-        expansionStyle: ExpansionStyle,
-        animationSpeed: Float,
         eventDisplayDurationMs: Long,
         autoCollapseEnabled: Boolean,
         autoCollapseDelayMs: Long,
         tapOutsideToCollapse: Boolean,
+        swipeDownQuickAccessEnabled: Boolean,
         hideInLandscape: Boolean,
         showWhenIdle: Boolean,
     ) {
         context.statusIslandDataStore.edit { prefs ->
-            prefs[Keys.EXPANSION_STYLE] = expansionStyle.name
-            prefs[Keys.ANIMATION_SPEED] = animationSpeed.coerceIn(0.5f, 2.0f)
             prefs[Keys.EVENT_DISPLAY_DURATION_MS] = eventDisplayDurationMs.coerceIn(2000L, 12000L)
             prefs[Keys.AUTO_COLLAPSE_ENABLED] = autoCollapseEnabled
             prefs[Keys.AUTO_COLLAPSE_DELAY_MS] = autoCollapseDelayMs.coerceIn(2500L, 20000L)
             prefs[Keys.TAP_OUTSIDE_TO_COLLAPSE] = tapOutsideToCollapse
+            prefs[Keys.SWIPE_DOWN_QUICK_ACCESS] = swipeDownQuickAccessEnabled
             prefs[Keys.HIDE_IN_LANDSCAPE] = hideInLandscape
             prefs[Keys.SHOW_WHEN_IDLE] = showWhenIdle
         }

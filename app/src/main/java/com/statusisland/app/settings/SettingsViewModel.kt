@@ -6,7 +6,6 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.statusisland.app.app.StatusIslandApplication
 import com.statusisland.app.core.model.DynamicColorMode
-import com.statusisland.app.core.model.ExpansionStyle
 import com.statusisland.app.core.model.FeatureId
 import com.statusisland.app.core.model.IslandSettings
 import com.statusisland.app.core.model.IslandStyle
@@ -122,12 +121,11 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
             iconSizeDp = draft.iconSizeDp,
         )
         repo.applyMotion(
-            expansionStyle = draft.expansionStyle,
-            animationSpeed = draft.animationSpeed,
             eventDisplayDurationMs = draft.eventDisplayDurationMs,
             autoCollapseEnabled = draft.autoCollapseEnabled,
             autoCollapseDelayMs = draft.autoCollapseDelayMs,
             tapOutsideToCollapse = draft.tapOutsideToCollapse,
+            swipeDownQuickAccessEnabled = draft.swipeDownQuickAccessEnabled,
             hideInLandscape = draft.hideInLandscape,
             showWhenIdle = draft.showWhenIdle,
         )
@@ -164,22 +162,20 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun applyMotion(
-        expansionStyle: ExpansionStyle,
-        animationSpeed: Float,
         eventDisplayDurationMs: Long,
         autoCollapseEnabled: Boolean,
         autoCollapseDelayMs: Long,
         tapOutsideToCollapse: Boolean,
+        swipeDownQuickAccessEnabled: Boolean,
         hideInLandscape: Boolean,
         showWhenIdle: Boolean,
     ) = viewModelScope.launch {
         repo.applyMotion(
-            expansionStyle = expansionStyle,
-            animationSpeed = animationSpeed,
             eventDisplayDurationMs = eventDisplayDurationMs,
             autoCollapseEnabled = autoCollapseEnabled,
             autoCollapseDelayMs = autoCollapseDelayMs,
             tapOutsideToCollapse = tapOutsideToCollapse,
+            swipeDownQuickAccessEnabled = swipeDownQuickAccessEnabled,
             hideInLandscape = hideInLandscape,
             showWhenIdle = showWhenIdle,
         )

@@ -93,7 +93,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.statusisland.app.core.model.DynamicColorMode
-import com.statusisland.app.core.model.ExpansionStyle
 import com.statusisland.app.core.model.FeatureId
 import com.statusisland.app.core.model.IslandSettings
 import com.statusisland.app.core.model.IslandStyle
@@ -148,13 +147,14 @@ fun StatusSettingsScreen(
     var draftCornerDp by remember(settings.cornerRadiusDp) { mutableFloatStateOf(settings.cornerRadiusDp) }
     var draftIconDp by remember(settings.iconSizeDp) { mutableFloatStateOf(settings.iconSizeDp) }
 
-    // Draft state for Motion & Gestures (persisted on Aceptar)
-    var draftExpansionStyle by remember(settings.expansionStyle) { mutableStateOf(settings.expansionStyle) }
-    var draftAnimSpeed by remember(settings.animationSpeed) { mutableFloatStateOf(settings.animationSpeed) }
+    // Draft state for Motion & Behavior (persisted on Aceptar)
     var draftEventDurationMs by remember(settings.eventDisplayDurationMs) { mutableLongStateOf(settings.eventDisplayDurationMs) }
     var draftAutoCollapse by remember(settings.autoCollapseEnabled) { mutableStateOf(settings.autoCollapseEnabled) }
     var draftAutoCollapseDelayMs by remember(settings.autoCollapseDelayMs) { mutableLongStateOf(settings.autoCollapseDelayMs) }
     var draftTapOutside by remember(settings.tapOutsideToCollapse) { mutableStateOf(settings.tapOutsideToCollapse) }
+    var draftSwipeDownQuickAccess by remember(settings.swipeDownQuickAccessEnabled) {
+        mutableStateOf(settings.swipeDownQuickAccessEnabled)
+    }
     var draftHideLandscape by remember(settings.hideInLandscape) { mutableStateOf(settings.hideInLandscape) }
     var draftShowWhenIdle by remember(settings.showWhenIdle) { mutableStateOf(settings.showWhenIdle) }
 
@@ -170,12 +170,11 @@ fun StatusSettingsScreen(
         horizontalOffsetDp = draftHorizontalDp,
         cornerRadiusDp = draftCornerDp,
         iconSizeDp = draftIconDp,
-        expansionStyle = draftExpansionStyle,
-        animationSpeed = draftAnimSpeed,
         eventDisplayDurationMs = draftEventDurationMs,
         autoCollapseEnabled = draftAutoCollapse,
         autoCollapseDelayMs = draftAutoCollapseDelayMs,
         tapOutsideToCollapse = draftTapOutside,
+        swipeDownQuickAccessEnabled = draftSwipeDownQuickAccess,
         hideInLandscape = draftHideLandscape,
         showWhenIdle = draftShowWhenIdle,
     )
@@ -192,12 +191,11 @@ fun StatusSettingsScreen(
         draftCornerDp != settings.cornerRadiusDp ||
         draftIconDp != settings.iconSizeDp
 
-    val motionDirty = draftExpansionStyle != settings.expansionStyle ||
-        draftAnimSpeed != settings.animationSpeed ||
-        draftEventDurationMs != settings.eventDisplayDurationMs ||
+    val motionDirty = draftEventDurationMs != settings.eventDisplayDurationMs ||
         draftAutoCollapse != settings.autoCollapseEnabled ||
         draftAutoCollapseDelayMs != settings.autoCollapseDelayMs ||
         draftTapOutside != settings.tapOutsideToCollapse ||
+        draftSwipeDownQuickAccess != settings.swipeDownQuickAccessEnabled ||
         draftHideLandscape != settings.hideInLandscape ||
         draftShowWhenIdle != settings.showWhenIdle
 
@@ -247,12 +245,11 @@ fun StatusSettingsScreen(
                             draftHorizontalDp = settings.horizontalOffsetDp
                             draftCornerDp = settings.cornerRadiusDp
                             draftIconDp = settings.iconSizeDp
-                            draftExpansionStyle = settings.expansionStyle
-                            draftAnimSpeed = settings.animationSpeed
                             draftEventDurationMs = settings.eventDisplayDurationMs
                             draftAutoCollapse = settings.autoCollapseEnabled
                             draftAutoCollapseDelayMs = settings.autoCollapseDelayMs
                             draftTapOutside = settings.tapOutsideToCollapse
+                            draftSwipeDownQuickAccess = settings.swipeDownQuickAccessEnabled
                             draftHideLandscape = settings.hideInLandscape
                             draftShowWhenIdle = settings.showWhenIdle
                             showUnsavedExitDialog = false
@@ -601,30 +598,9 @@ fun StatusSettingsScreen(
                 }
 
                 SettingsTab.MOTION -> {
-                    item(key = "expansion_style", contentType = "card") {
-                        SectionCard(title = "Física de expansión y cierre") {
-                            ExpansionStyle.entries.forEach { style ->
-                                SelectableOptionRow(
-                                    title = style.label,
-                                    subtitle = style.description,
-                                    selected = draftExpansionStyle == style,
-                                    accentColor = primary,
-                                    onClick = { draftExpansionStyle = style },
-                                )
-                            }
-                        }
-                    }
-
                     item(key = "timing_behavior", contentType = "card") {
                         val defaults = IslandSettings()
-                        SectionCard(title = "Velocidad y gestos") {
-                            SliderSettingRow(
-                                title = "Velocidad de animación",
-                                valueLabel = "%.1fx".format(draftAnimSpeed),
-                                value = draftAnimSpeed,
-                                valueRange = 0.5f..2.0f,
-                                onValueChange = { draftAnimSpeed = it },
-                            )
+                        SectionCard(title = "Gestos y comportamiento") {
                             SliderSettingRow(
                                 title = "Duración de avisos breves",
                                 valueLabel = "%.1f s".format(draftEventDurationMs / 1000f),
@@ -649,6 +625,12 @@ fun StatusSettingsScreen(
                                 )
                             }
                             SwitchSettingRow(
+                                title = "Acceso rápido al deslizar abajo",
+                                subtitle = "Desliza hacia abajo en la píldora para abrir linterna, grabadora, reloj y volumen",
+                                checked = draftSwipeDownQuickAccess,
+                                onCheckedChange = { draftSwipeDownQuickAccess = it },
+                            )
+                            SwitchSettingRow(
                                 title = "Cerrar al tocar fuera",
                                 subtitle = "Un toque fuera de la isla expandida la recoge",
                                 checked = draftTapOutside,
@@ -671,23 +653,21 @@ fun StatusSettingsScreen(
                                 applyLabel = "Aceptar",
                                 applyEnabled = motionDirty,
                                 onReset = {
-                                    draftExpansionStyle = defaults.expansionStyle
-                                    draftAnimSpeed = defaults.animationSpeed
                                     draftEventDurationMs = defaults.eventDisplayDurationMs
                                     draftAutoCollapse = defaults.autoCollapseEnabled
                                     draftAutoCollapseDelayMs = defaults.autoCollapseDelayMs
                                     draftTapOutside = defaults.tapOutsideToCollapse
+                                    draftSwipeDownQuickAccess = defaults.swipeDownQuickAccessEnabled
                                     draftHideLandscape = defaults.hideInLandscape
                                     draftShowWhenIdle = defaults.showWhenIdle
                                 },
                                 onApply = {
                                     viewModel.applyMotion(
-                                        expansionStyle = draftExpansionStyle,
-                                        animationSpeed = draftAnimSpeed,
                                         eventDisplayDurationMs = draftEventDurationMs,
                                         autoCollapseEnabled = draftAutoCollapse,
                                         autoCollapseDelayMs = draftAutoCollapseDelayMs,
                                         tapOutsideToCollapse = draftTapOutside,
+                                        swipeDownQuickAccessEnabled = draftSwipeDownQuickAccess,
                                         hideInLandscape = draftHideLandscape,
                                         showWhenIdle = draftShowWhenIdle,
                                     )

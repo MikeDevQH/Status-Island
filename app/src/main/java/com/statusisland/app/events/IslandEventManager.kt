@@ -99,7 +99,6 @@ class IslandEventManager(
     }
 
     fun openStack() {
-        if (_uiState.value.activeEvents.isEmpty()) return
         _uiState.update { it.copy(presentation = IslandPresentation.STACKED) }
         notifyInteraction()
     }
@@ -345,7 +344,10 @@ class IslandEventManager(
             else -> acceptedEvents.first()
         }
 
-        val nextPresentation = if (chosenPrimary == null) {
+        val nextPresentation = if (
+            chosenPrimary == null &&
+            currentState.presentation != IslandPresentation.STACKED
+        ) {
             IslandPresentation.COLLAPSED
         } else {
             currentState.presentation

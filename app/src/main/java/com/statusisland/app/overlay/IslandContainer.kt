@@ -1,13 +1,5 @@
 package com.statusisland.app.overlay
 
-import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.CubicBezierEasing
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -37,7 +29,6 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -51,19 +42,16 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathMeasure
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.lerp
 import androidx.compose.ui.unit.sp
 import com.statusisland.app.core.model.DynamicColorMode
-import com.statusisland.app.core.model.ExpansionStyle
 import com.statusisland.app.core.model.FeatureId
 import com.statusisland.app.core.model.IslandSettings
 import com.statusisland.app.core.model.IslandStyle
@@ -78,10 +66,6 @@ import com.statusisland.app.island.FeatureRegistry
 import com.statusisland.app.island.IslandEvent
 import com.statusisland.app.island.IslandPresentation
 import kotlin.math.abs
-import kotlin.math.roundToInt
-
-private val SoftDecelEasing = CubicBezierEasing(0.22f, 1.0f, 0.36f, 1.0f)
-private val CleanCloseEasing = CubicBezierEasing(0.32f, 0.0f, 0.24f, 1.0f)
 
 private fun perAppAccentFor(event: IslandEvent): Color = when (event.featureId) {
     FeatureId.MEDIA -> {
@@ -193,6 +177,15 @@ private fun Modifier.liquidGlassSheen(
     )
 }
 
+data class IslandQuickAction(
+    val id: String,
+    val featureId: FeatureId,
+    val label: String,
+    val icon: ImageVector,
+    val isActive: Boolean = false,
+    val onClick: () -> Unit,
+)
+
 @Composable
 fun StatusIslandContainer(
     uiState: IslandUiState,
@@ -206,55 +199,26 @@ fun StatusIslandContainer(
     onNextEvent: () -> Unit,
     onPreviousEvent: () -> Unit,
     onSelectEvent: (String) -> Unit,
+    quickActions: List<IslandQuickAction> = emptyList(),
     modifier: Modifier = Modifier,
 ) {
     val presentation = uiState.presentation
     val primaryEvent = uiState.primaryEvent
-    val effectivePresentation = if (primaryEvent == null) IslandPresentation.COLLAPSED else presentation
+    val effectivePresentation = when {
+        presentation == IslandPresentation.STACKED -> IslandPresentation.STACKED
+        primaryEvent == null -> IslandPresentation.COLLAPSED
+        else -> presentation
+    }
     val isExpanded = effectivePresentation == IslandPresentation.EXPANDED
     val isStacked = effectivePresentation == IslandPresentation.STACKED
     val isOpen = effectivePresentation != IslandPresentation.COLLAPSED
-
-    val durationScale = settings.durationScale()
-
-    // Single unified float morph progress (0f = collapsed pill, 1f = expanded card)
-    // Pure tween with zero overshoot eliminates every rebound/double-move bug on collapse!
-    val targetProgress = if (isExpanded) 1f else 0f
-    val animDurationMs = if (isExpanded) {
-        when (settings.expansionStyle) {
-            ExpansionStyle.FLUID_MORPH -> (250 * durationScale).roundToInt().coerceIn(130, 420)
-            ExpansionStyle.ELASTIC_APPLE -> (290 * durationScale).roundToInt().coerceIn(150, 460)
-            ExpansionStyle.INSTANT_SILK -> (150 * durationScale).roundToInt().coerceIn(85, 250)
-        }
-    } else {
-        when (settings.expansionStyle) {
-            ExpansionStyle.FLUID_MORPH -> (200 * durationScale).roundToInt().coerceIn(110, 320)
-            ExpansionStyle.ELASTIC_APPLE -> (210 * durationScale).roundToInt().coerceIn(120, 340)
-            ExpansionStyle.INSTANT_SILK -> (125 * durationScale).roundToInt().coerceIn(75, 210)
-        }
-    }
-    val animEasing = if (isExpanded) {
-        when (settings.expansionStyle) {
-            ExpansionStyle.FLUID_MORPH -> FastOutSlowInEasing
-            ExpansionStyle.ELASTIC_APPLE -> SoftDecelEasing
-            ExpansionStyle.INSTANT_SILK -> FastOutSlowInEasing
-        }
-    } else {
-        CleanCloseEasing
-    }
-
-    val morphProgress by animateFloatAsState(
-        targetValue = targetProgress,
-        animationSpec = tween(durationMillis = animDurationMs, easing = animEasing),
-        label = "singlePassIslandMorph",
-    )
 
     val maxCollapsedCorner = (settings.collapsedHeightDp / 2f).coerceAtLeast(4f)
     val effectiveCollapsedCorner = settings.cornerRadiusDp.coerceIn(2f, maxCollapsedCorner)
     val roundnessRatio = (effectiveCollapsedCorner / maxCollapsedCorner).coerceIn(0f, 1f)
     val collapsedCorner = effectiveCollapsedCorner.dp
     val expandedCorner = (10f + 18f * roundnessRatio).dp
-    val currentCorner = lerp(collapsedCorner, expandedCorner, morphProgress)
+    val currentCorner = if (isExpanded) expandedCorner else collapsedCorner
     val shape = RoundedCornerShape(currentCorner)
 
     // Key remember on media cover/app accents AND title so cover color updates live on EVERY song!
@@ -281,7 +245,7 @@ fun StatusIslandContainer(
 
     val collapsedProgress = if (
         settings.showCollapsedProgressRing &&
-        morphProgress < 0.15f
+        !isExpanded
     ) {
         primaryEvent?.collapsedProgress?.coerceIn(0f, 1f)
     } else {
@@ -314,6 +278,7 @@ fun StatusIslandContainer(
             if (isStacked) {
                 StackedDeckContainer(
                     events = uiState.activeEvents,
+                    quickActions = quickActions,
                     settings = settings,
                     registry = registry,
                     onInteract = onInteract,
@@ -325,7 +290,7 @@ fun StatusIslandContainer(
                 Surface(
                     modifier = Modifier
                         .shadow(
-                            elevation = (5f + 11f * morphProgress).dp,
+                            elevation = if (isExpanded) 16.dp else 5.dp,
                             shape = shape,
                             ambientColor = islandColors.accent.copy(alpha = 0.24f),
                             spotColor = islandColors.accent.copy(alpha = 0.30f),
@@ -351,8 +316,7 @@ fun StatusIslandContainer(
                                 }
                             }
                         }
-                        .pointerInput(uiState.activeEvents.size, isExpanded) {
-                            if (!uiState.hasActiveEvent) return@pointerInput
+                        .pointerInput(uiState.activeEvents.size, isExpanded, settings.swipeDownQuickAccessEnabled) {
                             awaitEachGesture {
                                 val down = awaitFirstDown(requireUnconsumed = false)
                                 var totalDx = 0f
@@ -378,7 +342,9 @@ fun StatusIslandContainer(
                                         val absX = abs(totalDx)
                                         val absY = abs(totalDy)
                                         if (absY > slop && absY > absX * 1.25f) {
-                                            if (!isExpanded && totalDy > 0f) {
+                                            if (!isExpanded && totalDy > 0f &&
+                                                (settings.swipeDownQuickAccessEnabled || uiState.activeEvents.isNotEmpty())
+                                            ) {
                                                 triggered = true
                                                 change.consume()
                                                 onOpenStack()
@@ -420,86 +386,24 @@ fun StatusIslandContainer(
                                 colors = islandColors,
                             ),
                     ) {
-                        if (primaryEvent == null) {
+                        if (!isExpanded || primaryEvent == null) {
                             CollapsedIslandContent(
-                                primaryEvent = null,
+                                primaryEvent = primaryEvent,
                                 activeEvents = uiState.activeEvents,
                                 settings = settings,
                                 registry = registry,
                             )
                         } else {
-                            // Pure single-pass Layout morph: smoothly interpolates width & height
-                            // directly from morphProgress (0f..1f) with zero double-layout or overshoot!
-                            val collapsedAlpha = (1f - morphProgress / 0.30f).coerceIn(0f, 1f)
-                            val expandedAlpha = ((morphProgress - 0.24f) / 0.76f).coerceIn(0f, 1f)
-
-                            Layout(
-                                content = {
-                                    Box(
-                                        modifier = Modifier.graphicsLayer { alpha = collapsedAlpha },
-                                    ) {
-                                        CollapsedIslandContent(
-                                            primaryEvent = primaryEvent,
-                                            activeEvents = uiState.activeEvents,
-                                            settings = settings,
-                                            registry = registry,
-                                        )
-                                    }
-                                    Box(
-                                        modifier = Modifier.graphicsLayer {
-                                            alpha = expandedAlpha
-                                            translationY = (1f - morphProgress) * -6.dp.toPx()
-                                        },
-                                    ) {
-                                        ExpandedIslandShell(
-                                            event = primaryEvent,
-                                            uiState = uiState,
-                                            settings = settings,
-                                            registry = registry,
-                                            onInteract = onInteract,
-                                            onCollapse = onCollapse,
-                                            onHideIsland = onHideIsland,
-                                            onSelectEvent = onSelectEvent,
-                                        )
-                                    }
-                                },
-                            ) { measurables, constraints ->
-                                val safeMaxW = if (constraints.hasBoundedWidth && constraints.maxWidth > 0) {
-                                    constraints.maxWidth
-                                } else {
-                                    352.dp.roundToPx()
-                                }
-                                val loose = Constraints(
-                                    minWidth = 0,
-                                    maxWidth = safeMaxW,
-                                    minHeight = 0,
-                                    maxHeight = Constraints.Infinity,
-                                )
-                                val cPlaceable = measurables[0].measure(loose)
-                                val ePlaceable = measurables[1].measure(loose)
-
-                                val w = (cPlaceable.width + (ePlaceable.width - cPlaceable.width) * morphProgress)
-                                    .roundToInt()
-                                    .coerceAtLeast(1)
-                                val h = (cPlaceable.height + (ePlaceable.height - cPlaceable.height) * morphProgress)
-                                    .roundToInt()
-                                    .coerceAtLeast(1)
-
-                                layout(w, h) {
-                                    if (morphProgress < 0.99f) {
-                                        cPlaceable.placeRelative(
-                                            x = (w - cPlaceable.width) / 2,
-                                            y = 0,
-                                        )
-                                    }
-                                    if (morphProgress > 0.01f) {
-                                        ePlaceable.placeRelative(
-                                            x = (w - ePlaceable.width) / 2,
-                                            y = 0,
-                                        )
-                                    }
-                                }
-                            }
+                            ExpandedIslandShell(
+                                event = primaryEvent,
+                                uiState = uiState,
+                                settings = settings,
+                                registry = registry,
+                                onInteract = onInteract,
+                                onCollapse = onCollapse,
+                                onHideIsland = onHideIsland,
+                                onSelectEvent = onSelectEvent,
+                            )
                         }
                     }
                 }
@@ -548,6 +452,7 @@ private fun Modifier.progressPillBorder(
 @Composable
 private fun StackedDeckContainer(
     events: List<IslandEvent>,
+    quickActions: List<IslandQuickAction>,
     settings: IslandSettings,
     registry: FeatureRegistry,
     onInteract: () -> Unit,
@@ -555,6 +460,22 @@ private fun StackedDeckContainer(
     onHideIsland: () -> Unit,
     onSelectAndExpand: (String) -> Unit,
 ) {
+    val activeFeatureIds = remember(events) { events.map { it.featureId }.toSet() }
+    val availableQuickActions = remember(
+        quickActions,
+        activeFeatureIds,
+        settings.enabledFeatures,
+        settings.swipeDownQuickAccessEnabled,
+    ) {
+        if (!settings.swipeDownQuickAccessEnabled) {
+            emptyList()
+        } else {
+            quickActions.filter { action ->
+                settings.isFeatureEnabled(action.featureId) && action.featureId !in activeFeatureIds
+            }
+        }
+    }
+
     Column(
         modifier = Modifier
             .width(346.dp)
@@ -590,16 +511,20 @@ private fun StackedDeckContainer(
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Text(
-                text = "${events.size} activas",
-                color = Color.White.copy(alpha = 0.88f),
-                fontSize = 11.sp,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier
-                    .clip(CircleShape)
-                    .background(Color.Black.copy(alpha = 0.55f))
-                    .padding(horizontal = 10.dp, vertical = 4.dp),
-            )
+            if (events.size >= 2) {
+                Text(
+                    text = "${events.size} activas",
+                    color = Color.White.copy(alpha = 0.88f),
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(Color.Black.copy(alpha = 0.55f))
+                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                )
+            } else {
+                Spacer(modifier = Modifier.width(1.dp))
+            }
             Box(
                 modifier = Modifier
                     .size(28.dp)
@@ -667,6 +592,85 @@ private fun StackedDeckContainer(
             }
         }
 
+        if (availableQuickActions.isNotEmpty()) {
+            val dockColors = LocalIslandColors.current
+            val dockShape = RoundedCornerShape(24.dp)
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .shadow(
+                        elevation = 10.dp,
+                        shape = dockShape,
+                        ambientColor = dockColors.accent.copy(alpha = 0.18f),
+                        spotColor = dockColors.accent.copy(alpha = 0.22f),
+                    ),
+                shape = dockShape,
+                color = dockColors.background,
+                border = surfaceBorderFor(
+                    style = settings.islandStyle,
+                    colors = dockColors,
+                    isOpen = true,
+                    hasProgressRing = false,
+                ),
+            ) {
+                Column(
+                    modifier = Modifier
+                        .liquidGlassSheen(
+                            enabled = settings.islandStyle == IslandStyle.LIQUID_GLASS,
+                            colors = dockColors,
+                        )
+                        .padding(horizontal = 12.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Text(
+                        text = "ACCESOS RÁPIDOS",
+                        color = dockColors.onSurfaceMuted,
+                        fontSize = 10.sp,
+                        letterSpacing = 0.6.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.padding(horizontal = 4.dp),
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        availableQuickActions.forEach { action ->
+                            val bg = if (action.isActive) dockColors.accent else dockColors.chipBackground
+                            val fg = if (action.isActive) dockColors.onAccent else dockColors.onSurface
+                            Column(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(bg)
+                                    .clickable {
+                                        onInteract()
+                                        action.onClick()
+                                    }
+                                    .padding(vertical = 9.dp, horizontal = 4.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Icon(
+                                    imageVector = action.icon,
+                                    contentDescription = action.label,
+                                    tint = fg,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Text(
+                                    text = action.label,
+                                    color = fg,
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -693,44 +697,16 @@ private fun CollapsedIslandContent(
     registry: FeatureRegistry,
 ) {
     val colors = LocalIslandColors.current
-    val switchMs = (110 * settings.durationScale()).roundToInt().coerceIn(60, 180)
     val height = settings.collapsedHeightDp.dp
-
-    AnimatedContent(
-        targetState = primaryEvent,
-        contentKey = { it?.id ?: "idle" },
-        transitionSpec = {
-            fadeIn(tween(switchMs)).togetherWith(fadeOut(tween(switchMs)))
-        },
-        label = "collapsedEventSwitch",
-    ) { event ->
+    val event = primaryEvent
+    run {
         if (event == null) {
+            // Completely clean idle pill — no dot/bar indicator when no apps are active
             Box(
                 modifier = Modifier
-                    .width(settings.collapsedWidthDp.dp)
-                    .height(height)
-                    .padding(horizontal = 14.dp),
-                contentAlignment = Alignment.Center,
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(7.dp),
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(6.dp)
-                            .clip(CircleShape)
-                            .background(colors.accentOnSurface.copy(alpha = 0.9f)),
-                    )
-                    Box(
-                        modifier = Modifier
-                            .width(18.dp)
-                            .height(3.dp)
-                            .clip(CircleShape)
-                            .background(colors.onSurface.copy(alpha = 0.16f)),
-                    )
-                }
-            }
+                    .width(settings.collapsedWidthDp.coerceIn(84f, 300f).dp)
+                    .height(height),
+            )
         } else {
             val renderer = registry.rendererFor(event.featureId)
             val isMediaWithTitle = event.featureId == FeatureId.MEDIA && settings.showMediaTitleInCollapsed
@@ -798,7 +774,6 @@ private fun ExpandedIslandShell(
     onSelectEvent: (String) -> Unit,
 ) {
     val colors = LocalIslandColors.current
-    val switchMs = (110 * settings.durationScale()).roundToInt().coerceIn(60, 180)
 
     Column(
         modifier = Modifier
@@ -867,28 +842,19 @@ private fun ExpandedIslandShell(
 
         Spacer(modifier = Modifier.height(10.dp))
 
-        AnimatedContent(
-            targetState = event,
-            contentKey = { it.id },
-            transitionSpec = {
-                fadeIn(tween(switchMs)).togetherWith(fadeOut(tween(switchMs)))
-            },
-            label = "expandedFeatureSwitch",
-        ) { targetEvent ->
-            val renderer = registry.rendererFor(targetEvent.featureId)
-            if (renderer != null) {
-                renderer.ExpandedContent(
-                    event = targetEvent,
-                    settings = settings,
-                    onInteract = onInteract,
-                    onCollapse = onCollapse,
-                )
-            } else {
-                Text(
-                    text = targetEvent.featureId.title,
-                    color = colors.onSurface,
-                )
-            }
+        val renderer = registry.rendererFor(event.featureId)
+        if (renderer != null) {
+            renderer.ExpandedContent(
+                event = event,
+                settings = settings,
+                onInteract = onInteract,
+                onCollapse = onCollapse,
+            )
+        } else {
+            Text(
+                text = event.featureId.title,
+                color = colors.onSurface,
+            )
         }
     }
 }

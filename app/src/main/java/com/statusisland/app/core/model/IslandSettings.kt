@@ -22,12 +22,6 @@ enum class IslandStyle(val label: String, val description: String) {
     FROST_CAPSULE("Cápsula Esmerilada", "Acabado satinado con luz difusa en el perímetro"),
 }
 
-enum class ExpansionStyle(val label: String, val description: String) {
-    FLUID_MORPH("Morfismo Líquido", "Expansión fluida y recogida directa sin rebote extra"),
-    ELASTIC_APPLE("Elástico Suave", "Apertura viva y cierre limpio y amortiguado"),
-    INSTANT_SILK("Directo Preciso", "Respuesta ultrarrápida y precisa sin oscilación"),
-}
-
 enum class DynamicColorMode(val label: String, val description: String) {
     MANUAL("Manual", "Elige un tema listo o personaliza fondo y acento con el selector"),
     PER_APP("Color de cada app", "Cover de la canción en música, rojo grabadora, verde carga, morado reloj"),
@@ -46,15 +40,14 @@ data class IslandSettings(
     val dynamicColorMode: DynamicColorMode = DynamicColorMode.MANUAL,
     val transparency: Float = 0.94f,
     val iconSizeDp: Float = 17f,
-    val animationSpeed: Float = 1.15f,
     val eventDisplayDurationMs: Long = 4500L,
     val autoCollapseEnabled: Boolean = true,
     val autoCollapseDelayMs: Long = 6500L,
     val tapOutsideToCollapse: Boolean = true,
+    val swipeDownQuickAccessEnabled: Boolean = true,
     val keepExpandedOnInteraction: Boolean = true,
     val showCollapsedProgressRing: Boolean = true,
     val islandStyle: IslandStyle = IslandStyle.LIQUID_GLASS,
-    val expansionStyle: ExpansionStyle = ExpansionStyle.FLUID_MORPH,
     val showWhenIdle: Boolean = false,
     val hideInLandscape: Boolean = true,
     val hideNotificationContent: Boolean = false,
@@ -70,9 +63,4 @@ data class IslandSettings(
     fun isFeatureEnabled(featureId: FeatureId): Boolean = featureId in enabledFeatures
     fun isMediaAppAllowed(packageName: String): Boolean = packageName !in excludedMediaPackages
     fun isNotificationAppAllowed(packageName: String): Boolean = packageName !in excludedNotificationPackages
-
-    /**
-     * Converts animation speed multiplier (0.5x = slower, 2.0x = faster) into duration scale.
-     */
-    fun durationScale(): Float = (1f / animationSpeed.coerceIn(0.5f, 2.0f))
 }

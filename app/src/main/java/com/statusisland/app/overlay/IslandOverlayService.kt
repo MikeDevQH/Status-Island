@@ -17,6 +17,12 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.wrapContentSize
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
+import androidx.compose.material.icons.rounded.FlashlightOn
+import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -38,8 +44,10 @@ import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.statusisland.app.app.StatusIslandApplication
+import com.statusisland.app.core.model.FeatureId
 import com.statusisland.app.core.model.IslandSettings
 import com.statusisland.app.core.ui.theme.StatusTheme
+import com.statusisland.app.features.live.LiveNotificationClassifier
 import com.statusisland.app.island.IslandPresentation
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
@@ -95,7 +103,7 @@ class IslandOverlayService : LifecycleService(), SavedStateRegistryOwner, ViewMo
                     return@collect
                 }
                 val shouldShow = !(settings.hideInLandscape && isLandscape) &&
-                    (uiState.hasActiveEvent || settings.showWhenIdle)
+                    (uiState.hasActiveEvent || settings.showWhenIdle || uiState.presentation == IslandPresentation.STACKED)
                 if (!shouldShow && uiState.presentation != IslandPresentation.COLLAPSED) {
                     graph.eventManager.collapse()
                 }
@@ -170,9 +178,64 @@ class IslandOverlayService : LifecycleService(), SavedStateRegistryOwner, ViewMo
     private fun OverlayRoot(graph: com.statusisland.app.app.AppGraph) {
         val settings by graph.effectiveSettings.collectAsStateWithLifecycle()
         val uiState by graph.eventManager.uiState.collectAsStateWithLifecycle()
+        val flashState by graph.flashlightModule.state.collectAsStateWithLifecycle()
+
+        val quickActions = remember(flashState.isOn) {
+            listOf(
+                IslandQuickAction(
+                    id = "quick_flashlight",
+                    featureId = FeatureId.FLASHLIGHT,
+                    label = "Linterna",
+                    icon = Icons.Rounded.FlashlightOn,
+                    isActive = flashState.isOn,
+                    onClick = { graph.flashlightModule.toggle() },
+                ),
+                IslandQuickAction(
+                    id = "quick_recorder",
+                    featureId = FeatureId.RECORDER,
+                    label = "Grabar",
+                    icon = Icons.Rounded.Mic,
+                    onClick = {
+                        LiveNotificationClassifier.openSystemRecorderApp(this@IslandOverlayService)
+                        graph.eventManager.collapse()
+                    },
+                ),
+                IslandQuickAction(
+                    id = "quick_timer",
+                    featureId = FeatureId.TIMER,
+                    label = "Timer",
+                    icon = Icons.Rounded.Schedule,
+                    onClick = {
+                        LiveNotificationClassifier.openSystemClockTimer(this@IslandOverlayService)
+                        graph.eventManager.collapse()
+                    },
+                ),
+                IslandQuickAction(
+                    id = "quick_stopwatch",
+                    featureId = FeatureId.STOPWATCH,
+                    label = "Crono",
+                    icon = Icons.Rounded.Timer,
+                    onClick = {
+                        LiveNotificationClassifier.openSystemClockApp(this@IslandOverlayService)
+                        graph.eventManager.collapse()
+                    },
+                ),
+                IslandQuickAction(
+                    id = "quick_volume",
+                    featureId = FeatureId.VOLUME,
+                    label = "Volumen",
+                    icon = Icons.AutoMirrored.Rounded.VolumeUp,
+                    onClick = {
+                        graph.volumeModule.showCurrentInIsland()
+                        graph.eventManager.collapse()
+                    },
+                ),
+            )
+        }
 
         StatusTheme(accentColor = Color(settings.accentColorArgb)) {
-            val isOpen = uiState.presentation != IslandPresentation.COLLAPSED && uiState.hasActiveEvent
+            val isOpen = uiState.presentation != IslandPresentation.COLLAPSED &&
+                (uiState.hasActiveEvent || uiState.presentation == IslandPresentation.STACKED)
             val outerInteraction = remember { MutableInteractionSource() }
             Box(
                 modifier = Modifier
@@ -195,6 +258,7 @@ class IslandOverlayService : LifecycleService(), SavedStateRegistryOwner, ViewMo
                     uiState = uiState,
                     settings = settings,
                     registry = graph.featureRegistry,
+                    quickActions = quickActions,
                     onToggleExpand = { graph.eventManager.toggleExpanded() },
                     onOpenStack = { graph.eventManager.openStack() },
                     onCollapse = { graph.eventManager.collapse() },
