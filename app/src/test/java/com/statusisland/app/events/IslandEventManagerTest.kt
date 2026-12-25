@@ -480,9 +480,10 @@ class IslandEventManagerTest {
             runCurrent()
             assertEquals("battery_charging", manager.uiState.value.primaryEvent?.id)
 
-            // User presses X to dismiss manually
+            // User presses X or swipes up to dismiss manually
             manager.hideTemporarily()
             assertNull(manager.uiState.value.primaryEvent)
+            assertTrue(manager.uiState.value.isHiddenByUser)
 
             // Percentage updates during same charging session keep same timestampMs
             battery.emit(
@@ -515,6 +516,37 @@ class IslandEventManagerTest {
             )
             runCurrent()
             assertEquals("battery_charging", manager.uiState.value.primaryEvent?.id)
+            assertFalse(manager.uiState.value.isHiddenByUser)
+
+            manager.stop()
+        }
+
+    @Test
+    fun `hideTemporarily marks idle island hidden until showIsland or new trigger`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val settings = MutableStateFlow(
+                IslandSettings(
+                    isIslandEnabled = true,
+                    showWhenIdle = true,
+                    enabledFeatures = FeatureId.entries.toSet(),
+                ),
+            )
+            val media = FakeFeatureModule(FeatureId.MEDIA)
+
+            val manager = IslandEventManager(
+                scope = backgroundScope,
+                settingsFlow = settings,
+                modules = listOf(media),
+                nowMs = { 1_000L },
+            )
+            manager.start()
+
+            assertFalse(manager.uiState.value.isHiddenByUser)
+            manager.hideTemporarily()
+            assertTrue(manager.uiState.value.isHiddenByUser)
+
+            manager.showIsland()
+            assertFalse(manager.uiState.value.isHiddenByUser)
 
             manager.stop()
         }

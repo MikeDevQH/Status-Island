@@ -45,6 +45,8 @@ data class IslandSettings(
     val autoCollapseDelayMs: Long = 6500L,
     val tapOutsideToCollapse: Boolean = true,
     val swipeDownQuickAccessEnabled: Boolean = true,
+    val swipeUpToHideEnabled: Boolean = true,
+    val swipeSidesToSwitchEnabled: Boolean = true,
     val keepExpandedOnInteraction: Boolean = true,
     val showCollapsedProgressRing: Boolean = true,
     val islandStyle: IslandStyle = IslandStyle.LIQUID_GLASS,

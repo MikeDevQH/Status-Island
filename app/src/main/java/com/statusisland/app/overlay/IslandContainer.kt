@@ -316,7 +316,13 @@ fun StatusIslandContainer(
                                 }
                             }
                         }
-                        .pointerInput(uiState.activeEvents.size, isExpanded, settings.swipeDownQuickAccessEnabled) {
+                        .pointerInput(
+                            uiState.activeEvents.size,
+                            isExpanded,
+                            settings.swipeDownQuickAccessEnabled,
+                            settings.swipeUpToHideEnabled,
+                            settings.swipeSidesToSwitchEnabled,
+                        ) {
                             awaitEachGesture {
                                 val down = awaitFirstDown(requireUnconsumed = false)
                                 var totalDx = 0f
@@ -324,7 +330,7 @@ fun StatusIslandContainer(
                                 var lastX = down.position.x
                                 var lastY = down.position.y
                                 var triggered = false
-                                val slop = viewConfiguration.touchSlop * 1.4f
+                                val slop = viewConfiguration.touchSlop * 1.3f
 
                                 while (true) {
                                     val event = awaitPointerEvent(PointerEventPass.Main)
@@ -341,23 +347,32 @@ fun StatusIslandContainer(
                                     if (!triggered) {
                                         val absX = abs(totalDx)
                                         val absY = abs(totalDy)
-                                        if (absY > slop && absY > absX * 1.25f) {
+                                        if (absY > slop && absY > absX * 1.2f) {
                                             if (!isExpanded && totalDy > 0f &&
                                                 (settings.swipeDownQuickAccessEnabled || uiState.activeEvents.isNotEmpty())
                                             ) {
+                                                // Swipe DOWN on collapsed pill -> open quick access / stacked deck
                                                 triggered = true
                                                 change.consume()
                                                 onOpenStack()
+                                            } else if (!isExpanded && totalDy < 0f && settings.swipeUpToHideEnabled) {
+                                                // Swipe UP on collapsed pill -> hide the island completely
+                                                triggered = true
+                                                change.consume()
+                                                onHideIsland()
                                             } else if (isExpanded && totalDy < 0f) {
+                                                // Swipe UP on expanded card -> collapse back to pill
                                                 triggered = true
                                                 change.consume()
                                                 onCollapse()
                                             }
                                         } else if (
+                                            settings.swipeSidesToSwitchEnabled &&
                                             uiState.activeEvents.size > 1 &&
                                             absX > slop &&
-                                            absX > absY * 1.25f
+                                            absX > absY * 1.2f
                                         ) {
+                                            // Swipe LEFT / RIGHT -> switch between active islands / apps
                                             triggered = true
                                             change.consume()
                                             if (totalDx > 0f) onPreviousEvent() else onNextEvent()

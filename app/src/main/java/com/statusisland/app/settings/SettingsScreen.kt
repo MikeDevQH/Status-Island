@@ -155,6 +155,12 @@ fun StatusSettingsScreen(
     var draftSwipeDownQuickAccess by remember(settings.swipeDownQuickAccessEnabled) {
         mutableStateOf(settings.swipeDownQuickAccessEnabled)
     }
+    var draftSwipeUpToHide by remember(settings.swipeUpToHideEnabled) {
+        mutableStateOf(settings.swipeUpToHideEnabled)
+    }
+    var draftSwipeSidesToSwitch by remember(settings.swipeSidesToSwitchEnabled) {
+        mutableStateOf(settings.swipeSidesToSwitchEnabled)
+    }
     var draftHideLandscape by remember(settings.hideInLandscape) { mutableStateOf(settings.hideInLandscape) }
     var draftShowWhenIdle by remember(settings.showWhenIdle) { mutableStateOf(settings.showWhenIdle) }
 
@@ -175,6 +181,8 @@ fun StatusSettingsScreen(
         autoCollapseDelayMs = draftAutoCollapseDelayMs,
         tapOutsideToCollapse = draftTapOutside,
         swipeDownQuickAccessEnabled = draftSwipeDownQuickAccess,
+        swipeUpToHideEnabled = draftSwipeUpToHide,
+        swipeSidesToSwitchEnabled = draftSwipeSidesToSwitch,
         hideInLandscape = draftHideLandscape,
         showWhenIdle = draftShowWhenIdle,
     )
@@ -196,6 +204,8 @@ fun StatusSettingsScreen(
         draftAutoCollapseDelayMs != settings.autoCollapseDelayMs ||
         draftTapOutside != settings.tapOutsideToCollapse ||
         draftSwipeDownQuickAccess != settings.swipeDownQuickAccessEnabled ||
+        draftSwipeUpToHide != settings.swipeUpToHideEnabled ||
+        draftSwipeSidesToSwitch != settings.swipeSidesToSwitchEnabled ||
         draftHideLandscape != settings.hideInLandscape ||
         draftShowWhenIdle != settings.showWhenIdle
 
@@ -250,6 +260,8 @@ fun StatusSettingsScreen(
                             draftAutoCollapseDelayMs = settings.autoCollapseDelayMs
                             draftTapOutside = settings.tapOutsideToCollapse
                             draftSwipeDownQuickAccess = settings.swipeDownQuickAccessEnabled
+                            draftSwipeUpToHide = settings.swipeUpToHideEnabled
+                            draftSwipeSidesToSwitch = settings.swipeSidesToSwitchEnabled
                             draftHideLandscape = settings.hideInLandscape
                             draftShowWhenIdle = settings.showWhenIdle
                             showUnsavedExitDialog = false
@@ -598,9 +610,34 @@ fun StatusSettingsScreen(
                 }
 
                 SettingsTab.MOTION -> {
+                    item(key = "gestures_card", contentType = "card") {
+                        SectionCard(title = "Gestos de la isla") {
+                            SwitchSettingRow(
+                                title = "Deslizar abajo · Accesos rápidos",
+                                subtitle = "En la píldora contraída, desliza hacia abajo para abrir la pila con apps activas y accesos rápidos (linterna, grabadora, reloj y volumen).",
+                                checked = draftSwipeDownQuickAccess,
+                                onCheckedChange = { draftSwipeDownQuickAccess = it },
+                            )
+                            HorizontalDivider(color = Color.White.copy(alpha = 0.05f))
+                            SwitchSettingRow(
+                                title = "Deslizar arriba · Ocultar isla",
+                                subtitle = "En la píldora contraída, desliza hacia arriba para esconder la isla por completo (no volverá a aparecer hasta un nuevo evento o al reactivarla). Si está expandida, primero la contrae.",
+                                checked = draftSwipeUpToHide,
+                                onCheckedChange = { draftSwipeUpToHide = it },
+                            )
+                            HorizontalDivider(color = Color.White.copy(alpha = 0.05f))
+                            SwitchSettingRow(
+                                title = "Deslizar a los lados · Cambiar de isla",
+                                subtitle = "Cuando hay dos o más apps activas, desliza a la izquierda o derecha para alternar entre ellas.",
+                                checked = draftSwipeSidesToSwitch,
+                                onCheckedChange = { draftSwipeSidesToSwitch = it },
+                            )
+                        }
+                    }
+
                     item(key = "timing_behavior", contentType = "card") {
                         val defaults = IslandSettings()
-                        SectionCard(title = "Gestos y comportamiento") {
+                        SectionCard(title = "Comportamiento") {
                             SliderSettingRow(
                                 title = "Duración de avisos breves",
                                 valueLabel = "%.1f s".format(draftEventDurationMs / 1000f),
@@ -624,12 +661,6 @@ fun StatusSettingsScreen(
                                     onValueChange = { draftAutoCollapseDelayMs = it.toLong() },
                                 )
                             }
-                            SwitchSettingRow(
-                                title = "Acceso rápido al deslizar abajo",
-                                subtitle = "Desliza hacia abajo en la píldora para abrir linterna, grabadora, reloj y volumen",
-                                checked = draftSwipeDownQuickAccess,
-                                onCheckedChange = { draftSwipeDownQuickAccess = it },
-                            )
                             SwitchSettingRow(
                                 title = "Cerrar al tocar fuera",
                                 subtitle = "Un toque fuera de la isla expandida la recoge",
@@ -658,6 +689,8 @@ fun StatusSettingsScreen(
                                     draftAutoCollapseDelayMs = defaults.autoCollapseDelayMs
                                     draftTapOutside = defaults.tapOutsideToCollapse
                                     draftSwipeDownQuickAccess = defaults.swipeDownQuickAccessEnabled
+                                    draftSwipeUpToHide = defaults.swipeUpToHideEnabled
+                                    draftSwipeSidesToSwitch = defaults.swipeSidesToSwitchEnabled
                                     draftHideLandscape = defaults.hideInLandscape
                                     draftShowWhenIdle = defaults.showWhenIdle
                                 },
@@ -668,6 +701,8 @@ fun StatusSettingsScreen(
                                         autoCollapseDelayMs = draftAutoCollapseDelayMs,
                                         tapOutsideToCollapse = draftTapOutside,
                                         swipeDownQuickAccessEnabled = draftSwipeDownQuickAccess,
+                                        swipeUpToHideEnabled = draftSwipeUpToHide,
+                                        swipeSidesToSwitchEnabled = draftSwipeSidesToSwitch,
                                         hideInLandscape = draftHideLandscape,
                                         showWhenIdle = draftShowWhenIdle,
                                     )

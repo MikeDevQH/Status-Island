@@ -86,6 +86,7 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             repo.setIslandEnabled(enabled)
             if (enabled) {
+                graph.eventManager.showIsland()
                 if (Settings.canDrawOverlays(app)) {
                     IslandOverlayService.start(app)
                 }
@@ -126,6 +127,8 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
             autoCollapseDelayMs = draft.autoCollapseDelayMs,
             tapOutsideToCollapse = draft.tapOutsideToCollapse,
             swipeDownQuickAccessEnabled = draft.swipeDownQuickAccessEnabled,
+            swipeUpToHideEnabled = draft.swipeUpToHideEnabled,
+            swipeSidesToSwitchEnabled = draft.swipeSidesToSwitchEnabled,
             hideInLandscape = draft.hideInLandscape,
             showWhenIdle = draft.showWhenIdle,
         )
@@ -167,6 +170,8 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
         autoCollapseDelayMs: Long,
         tapOutsideToCollapse: Boolean,
         swipeDownQuickAccessEnabled: Boolean,
+        swipeUpToHideEnabled: Boolean,
+        swipeSidesToSwitchEnabled: Boolean,
         hideInLandscape: Boolean,
         showWhenIdle: Boolean,
     ) = viewModelScope.launch {
@@ -176,6 +181,8 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
             autoCollapseDelayMs = autoCollapseDelayMs,
             tapOutsideToCollapse = tapOutsideToCollapse,
             swipeDownQuickAccessEnabled = swipeDownQuickAccessEnabled,
+            swipeUpToHideEnabled = swipeUpToHideEnabled,
+            swipeSidesToSwitchEnabled = swipeSidesToSwitchEnabled,
             hideInLandscape = hideInLandscape,
             showWhenIdle = showWhenIdle,
         )

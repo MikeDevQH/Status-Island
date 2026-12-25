@@ -43,6 +43,8 @@ class SettingsRepository(private val context: Context) {
         val AUTO_COLLAPSE_DELAY_MS = longPreferencesKey("auto_collapse_delay_ms")
         val TAP_OUTSIDE_TO_COLLAPSE = booleanPreferencesKey("tap_outside_to_collapse")
         val SWIPE_DOWN_QUICK_ACCESS = booleanPreferencesKey("swipe_down_quick_access")
+        val SWIPE_UP_TO_HIDE = booleanPreferencesKey("swipe_up_to_hide")
+        val SWIPE_SIDES_TO_SWITCH = booleanPreferencesKey("swipe_sides_to_switch")
         val KEEP_EXPANDED_ON_INTERACTION = booleanPreferencesKey("keep_expanded_on_interaction")
         val SHOW_COLLAPSED_PROGRESS_RING = booleanPreferencesKey("show_collapsed_progress_ring")
         val SHOW_WHEN_IDLE = booleanPreferencesKey("show_when_idle")
@@ -107,6 +109,10 @@ class SettingsRepository(private val context: Context) {
                     ?: defaults.tapOutsideToCollapse,
                 swipeDownQuickAccessEnabled = prefs[Keys.SWIPE_DOWN_QUICK_ACCESS]
                     ?: defaults.swipeDownQuickAccessEnabled,
+                swipeUpToHideEnabled = prefs[Keys.SWIPE_UP_TO_HIDE]
+                    ?: defaults.swipeUpToHideEnabled,
+                swipeSidesToSwitchEnabled = prefs[Keys.SWIPE_SIDES_TO_SWITCH]
+                    ?: defaults.swipeSidesToSwitchEnabled,
                 keepExpandedOnInteraction = prefs[Keys.KEEP_EXPANDED_ON_INTERACTION]
                     ?: defaults.keepExpandedOnInteraction,
                 showCollapsedProgressRing = prefs[Keys.SHOW_COLLAPSED_PROGRESS_RING]
@@ -195,6 +201,8 @@ class SettingsRepository(private val context: Context) {
         autoCollapseDelayMs: Long,
         tapOutsideToCollapse: Boolean,
         swipeDownQuickAccessEnabled: Boolean,
+        swipeUpToHideEnabled: Boolean,
+        swipeSidesToSwitchEnabled: Boolean,
         hideInLandscape: Boolean,
         showWhenIdle: Boolean,
     ) {
@@ -204,6 +212,8 @@ class SettingsRepository(private val context: Context) {
             prefs[Keys.AUTO_COLLAPSE_DELAY_MS] = autoCollapseDelayMs.coerceIn(2500L, 20000L)
             prefs[Keys.TAP_OUTSIDE_TO_COLLAPSE] = tapOutsideToCollapse
             prefs[Keys.SWIPE_DOWN_QUICK_ACCESS] = swipeDownQuickAccessEnabled
+            prefs[Keys.SWIPE_UP_TO_HIDE] = swipeUpToHideEnabled
+            prefs[Keys.SWIPE_SIDES_TO_SWITCH] = swipeSidesToSwitchEnabled
             prefs[Keys.HIDE_IN_LANDSCAPE] = hideInLandscape
             prefs[Keys.SHOW_WHEN_IDLE] = showWhenIdle
         }

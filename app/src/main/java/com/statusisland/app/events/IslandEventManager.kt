@@ -23,6 +23,7 @@ data class IslandUiState(
     val queuedCount: Int = 0,
     val presentation: IslandPresentation = IslandPresentation.COLLAPSED,
     val isUserInteracting: Boolean = false,
+    val isHiddenByUser: Boolean = false,
 ) {
     val hasActiveEvent: Boolean get() = primaryEvent != null
     val activeIndex: Int
@@ -177,6 +178,11 @@ class IslandEventManager(
         notifyInteraction()
     }
 
+    fun showIsland() {
+        suppressedEventSignatures.clear()
+        _uiState.update { it.copy(isHiddenByUser = false) }
+    }
+
     fun hideTemporarily() {
         autoCollapseJob?.cancel()
         interactionCooldownJob?.cancel()
@@ -193,6 +199,7 @@ class IslandEventManager(
                 queuedCount = 0,
                 presentation = IslandPresentation.COLLAPSED,
                 isUserInteracting = false,
+                isHiddenByUser = true,
             )
         }
     }
@@ -251,7 +258,7 @@ class IslandEventManager(
             )
             .toList()
 
-        if (suppressedEventSignatures.isNotEmpty()) {
+        if (_uiState.value.isHiddenByUser || suppressedEventSignatures.isNotEmpty()) {
             // Remove entries that stopped completely
             val currentById = validEvents.associateBy { it.id }
             suppressedEventSignatures.keys.retainAll(currentById.keys)
@@ -262,6 +269,7 @@ class IslandEventManager(
             }
             if (hasNewTrigger) {
                 suppressedEventSignatures.clear()
+                _uiState.update { it.copy(isHiddenByUser = false) }
             } else {
                 _uiState.update {
                     it.copy(
@@ -270,6 +278,7 @@ class IslandEventManager(
                         queuedCount = 0,
                         presentation = IslandPresentation.COLLAPSED,
                         isUserInteracting = false,
+                        isHiddenByUser = true,
                     )
                 }
                 return

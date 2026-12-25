@@ -67,6 +67,7 @@ class IslandOverlayService : LifecycleService(), SavedStateRegistryOwner, ViewMo
 
     private var windowManager: WindowManager? = null
     private var overlayView: ComposeView? = null
+    private var isViewAddedToWm = false
     private var layoutParams: WindowManager.LayoutParams? = null
     private var currentSettings: IslandSettings = IslandSettings()
     private val isLandscapeFlow = MutableStateFlow(false)
@@ -87,28 +88,32 @@ class IslandOverlayService : LifecycleService(), SavedStateRegistryOwner, ViewMo
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
         isLandscapeFlow.value =
             resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
-        attachOverlayView(graph)
 
         lifecycleScope.launch {
+            // Collect real DataStore settings directly so we never act on a default initialValue
+            // or attach an orphaned blank window before persisted preferences are loaded.
             combine(
-                graph.effectiveSettings,
+                graph.settingsRepository.settings,
+                graph.liveDraftOverride,
                 graph.eventManager.uiState,
                 isLandscapeFlow,
-            ) { settings, uiState, isLandscape ->
-                Triple(settings, uiState, isLandscape)
+            ) { saved, draft, uiState, isLandscape ->
+                Triple(draft ?: saved, uiState, isLandscape)
             }.collect { (settings, uiState, isLandscape) ->
                 currentSettings = settings
                 if (!settings.isIslandEnabled || !Settings.canDrawOverlays(this@IslandOverlayService)) {
+                    detachOverlayView()
                     stopSelf()
                     return@collect
                 }
                 val shouldShow = !(settings.hideInLandscape && isLandscape) &&
+                    !uiState.isHiddenByUser &&
                     (uiState.hasActiveEvent || settings.showWhenIdle || uiState.presentation == IslandPresentation.STACKED)
                 if (!shouldShow && uiState.presentation != IslandPresentation.COLLAPSED) {
                     graph.eventManager.collapse()
                 }
                 if (shouldShow) {
-                    if (overlayView == null) {
+                    if (overlayView == null || !isViewAddedToWm) {
                         attachOverlayView(graph)
                     }
                     overlayView?.visibility = View.VISIBLE
@@ -143,6 +148,8 @@ class IslandOverlayService : LifecycleService(), SavedStateRegistryOwner, ViewMo
     @SuppressLint("ClickableViewAccessibility")
     private fun attachOverlayView(graph: com.statusisland.app.app.AppGraph) {
         val wm = windowManager ?: return
+        // Defensively detach any prior view so two overlay windows can never coexist
+        detachOverlayView()
         val params = createBaseLayoutParams(currentSettings)
         layoutParams = params
 
@@ -169,7 +176,10 @@ class IslandOverlayService : LifecycleService(), SavedStateRegistryOwner, ViewMo
         overlayView = composeView
         runCatching {
             wm.addView(composeView, params)
+            isViewAddedToWm = true
         }.onFailure {
+            overlayView = null
+            isViewAddedToWm = false
             stopSelf()
         }
     }
@@ -232,6 +242,10 @@ class IslandOverlayService : LifecycleService(), SavedStateRegistryOwner, ViewMo
                 ),
             )
         }
+
+        val shouldRender = !uiState.isHiddenByUser &&
+            (uiState.hasActiveEvent || settings.showWhenIdle || uiState.presentation == IslandPresentation.STACKED)
+        if (!shouldRender) return
 
         StatusTheme(accentColor = Color(settings.accentColorArgb)) {
             val isOpen = uiState.presentation != IslandPresentation.COLLAPSED &&
@@ -321,7 +335,7 @@ class IslandOverlayService : LifecycleService(), SavedStateRegistryOwner, ViewMo
             params.width = WindowManager.LayoutParams.WRAP_CONTENT
             params.height = WindowManager.LayoutParams.WRAP_CONTENT
             runCatching {
-                if (view.isAttachedToWindow) {
+                if (isViewAddedToWm) {
                     wm.updateViewLayout(view, params)
                 }
             }
@@ -358,12 +372,13 @@ class IslandOverlayService : LifecycleService(), SavedStateRegistryOwner, ViewMo
 
     private fun detachOverlayView() {
         val view = overlayView ?: return
-        runCatching {
-            if (view.isAttachedToWindow) {
+        if (isViewAddedToWm) {
+            runCatching {
                 windowManager?.removeViewImmediate(view)
             }
         }
         overlayView = null
+        isViewAddedToWm = false
     }
 
     companion object {
