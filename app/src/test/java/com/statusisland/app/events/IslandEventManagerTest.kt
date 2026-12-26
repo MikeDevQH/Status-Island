@@ -550,4 +550,97 @@ class IslandEventManagerTest {
 
             manager.stop()
         }
+
+    @Test
+    fun `dismissEvent removes only target pill, promotes neighbor, and stays dismissed until new trigger`() =
+        runTest(UnconfinedTestDispatcher()) {
+            var currentTime = 1_000L
+            val settings = MutableStateFlow(
+                IslandSettings(
+                    isIslandEnabled = true,
+                    autoCollapseEnabled = false,
+                    enabledFeatures = FeatureId.entries.toSet(),
+                ),
+            )
+            val media = FakeFeatureModule(FeatureId.MEDIA)
+            val flashlight = FakeFeatureModule(FeatureId.FLASHLIGHT)
+
+            val manager = IslandEventManager(
+                scope = backgroundScope,
+                settingsFlow = settings,
+                modules = listOf(media, flashlight),
+                nowMs = { currentTime },
+            )
+            manager.start()
+
+            media.emit(
+                listOf(
+                    IslandEvent(
+                        id = "media_1",
+                        featureId = FeatureId.MEDIA,
+                        priority = IslandPriority.MEDIUM,
+                        timestampMs = 1_000L,
+                        isOngoing = true,
+                        payload = TestPayload("Music"),
+                    ),
+                ),
+            )
+            flashlight.emit(
+                listOf(
+                    IslandEvent(
+                        id = "flash_1",
+                        featureId = FeatureId.FLASHLIGHT,
+                        priority = IslandPriority.HIGH,
+                        timestampMs = 2_000L,
+                        isOngoing = true,
+                        payload = TestPayload("Flash"),
+                    ),
+                ),
+            )
+            runCurrent()
+            manager.expand()
+            assertEquals("flash_1", manager.uiState.value.primaryEvent?.id)
+
+            // Dismissing primary promotes the neighbor and keeps expanded open
+            manager.dismissEvent("flash_1")
+            assertEquals("media_1", manager.uiState.value.primaryEvent?.id)
+            assertEquals(1, manager.uiState.value.activeEvents.size)
+            assertEquals(IslandPresentation.EXPANDED, manager.uiState.value.presentation)
+
+            // Even after 60s, same timestampMs stays dismissed
+            currentTime = 61_000L
+            flashlight.emit(
+                listOf(
+                    IslandEvent(
+                        id = "flash_1",
+                        featureId = FeatureId.FLASHLIGHT,
+                        priority = IslandPriority.HIGH,
+                        timestampMs = 2_000L,
+                        isOngoing = true,
+                        payload = TestPayload("Flash unchanged"),
+                    ),
+                ),
+            )
+            runCurrent()
+            assertEquals(1, manager.uiState.value.activeEvents.size)
+            assertEquals("media_1", manager.uiState.value.primaryEvent?.id)
+
+            // New trigger timestamp restores the dismissed feature
+            flashlight.emit(
+                listOf(
+                    IslandEvent(
+                        id = "flash_1",
+                        featureId = FeatureId.FLASHLIGHT,
+                        priority = IslandPriority.HIGH,
+                        timestampMs = 62_000L,
+                        isOngoing = true,
+                        payload = TestPayload("Flash restarted"),
+                    ),
+                ),
+            )
+            runCurrent()
+            assertEquals(2, manager.uiState.value.activeEvents.size)
+
+            manager.stop()
+        }
 }

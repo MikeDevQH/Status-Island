@@ -141,6 +141,7 @@ fun LiveIslandPreviewCard(
                     onToggleExpand = onToggleExpand,
                     onOpenStack = onOpenStack,
                     onCollapse = onCollapse,
+                    onDismissEvent = { onCollapse() },
                     onHideIsland = onCollapse,
                     onInteract = {},
                     onNextEvent = onNextSample,

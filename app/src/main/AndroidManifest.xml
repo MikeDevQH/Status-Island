@@ -16,6 +16,9 @@
     <!-- Calls (requested on-demand only when Calls module is enabled) -->
     <uses-permission android:name="android.permission.READ_PHONE_STATE" />
 
+    <!-- Normal install-time permission required by Clock handlers (e.g. Samsung/AOSP) for SHOW_TIMERS / SHOW_ALARMS -->
+    <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
+
     <!-- Package visibility for per-app allow-list & Clock/Recorder quick intents -->
     <queries>
         <intent>
@@ -27,6 +30,9 @@
         </intent>
         <intent>
             <action android:name="android.intent.action.SHOW_TIMERS" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.SHOW_ALARMS" />
         </intent>
         <intent>
             <action android:name="android.intent.action.SET_TIMER" />

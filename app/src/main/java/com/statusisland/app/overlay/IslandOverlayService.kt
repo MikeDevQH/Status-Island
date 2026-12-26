@@ -15,6 +15,7 @@ import android.view.WindowManager
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.material.icons.Icons
@@ -66,9 +67,12 @@ class IslandOverlayService : LifecycleService(), SavedStateRegistryOwner, ViewMo
         get() = store
 
     private var windowManager: WindowManager? = null
-    private var overlayView: ComposeView? = null
-    private var isViewAddedToWm = false
-    private var layoutParams: WindowManager.LayoutParams? = null
+    private var collapsedView: ComposeView? = null
+    private var isCollapsedAdded = false
+    private var collapsedParams: WindowManager.LayoutParams? = null
+    private var openView: ComposeView? = null
+    private var isOpenAdded = false
+    private var openParams: WindowManager.LayoutParams? = null
     private var currentSettings: IslandSettings = IslandSettings()
     private val isLandscapeFlow = MutableStateFlow(false)
 
@@ -102,7 +106,7 @@ class IslandOverlayService : LifecycleService(), SavedStateRegistryOwner, ViewMo
             }.collect { (settings, uiState, isLandscape) ->
                 currentSettings = settings
                 if (!settings.isIslandEnabled || !Settings.canDrawOverlays(this@IslandOverlayService)) {
-                    detachOverlayView()
+                    detachAllViews()
                     stopSelf()
                     return@collect
                 }
@@ -112,14 +116,35 @@ class IslandOverlayService : LifecycleService(), SavedStateRegistryOwner, ViewMo
                 if (!shouldShow && uiState.presentation != IslandPresentation.COLLAPSED) {
                     graph.eventManager.collapse()
                 }
+                val shouldShowOpen = shouldShow &&
+                    uiState.presentation != IslandPresentation.COLLAPSED &&
+                    (uiState.hasActiveEvent || uiState.presentation == IslandPresentation.STACKED)
                 if (shouldShow) {
-                    if (overlayView == null || !isViewAddedToWm) {
-                        attachOverlayView(graph)
+                    if (collapsedView == null || !isCollapsedAdded) {
+                        attachCollapsedView(graph)
                     }
-                    overlayView?.visibility = View.VISIBLE
-                    updateOverlayWindowParams(settings = settings)
+                    // Keep collapsed window INVISIBLE (never removed/resized!) while the fixed-width
+                    // open window is on top so WindowManager never runs a sideways move animation.
+                    collapsedView?.visibility = if (shouldShowOpen) View.INVISIBLE else View.VISIBLE
+                    updateWindowPosition(collapsedView, collapsedParams, isCollapsedAdded, settings, fixedWidthPx = null)
+
+                    if (shouldShowOpen) {
+                        if (openView == null || !isOpenAdded) {
+                            attachOpenView(graph)
+                        }
+                        openView?.visibility = View.VISIBLE
+                        updateWindowPosition(
+                            openView,
+                            openParams,
+                            isOpenAdded,
+                            settings,
+                            fixedWidthPx = openWindowWidthPx(),
+                        )
+                    } else {
+                        detachOpenView()
+                    }
                 } else {
-                    detachOverlayView()
+                    detachAllViews()
                 }
             }
         }
@@ -141,17 +166,50 @@ class IslandOverlayService : LifecycleService(), SavedStateRegistryOwner, ViewMo
 
     override fun onDestroy() {
         super.onDestroy()
-        detachOverlayView()
+        detachAllViews()
         store.clear()
     }
 
+    private fun openWindowWidthPx(): Int {
+        val density = resources.displayMetrics.density
+        val desiredPx = (362f * density).roundToInt()
+        return minOf(resources.displayMetrics.widthPixels, desiredPx)
+    }
+
     @SuppressLint("ClickableViewAccessibility")
-    private fun attachOverlayView(graph: com.statusisland.app.app.AppGraph) {
+    private fun attachCollapsedView(graph: com.statusisland.app.app.AppGraph) {
         val wm = windowManager ?: return
-        // Defensively detach any prior view so two overlay windows can never coexist
-        detachOverlayView()
-        val params = createBaseLayoutParams(currentSettings)
-        layoutParams = params
+        detachCollapsedView()
+        val params = createBaseLayoutParams(currentSettings, fixedWidthPx = null)
+        collapsedParams = params
+
+        val composeView = ComposeView(this).apply {
+            setViewTreeLifecycleOwner(this@IslandOverlayService)
+            setViewTreeViewModelStoreOwner(this@IslandOverlayService)
+            setViewTreeSavedStateRegistryOwner(this@IslandOverlayService)
+            setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
+            setContent {
+                OverlayRoot(graph = graph, renderSlot = IslandRenderSlot.COLLAPSED_ONLY)
+            }
+        }
+
+        collapsedView = composeView
+        runCatching {
+            wm.addView(composeView, params)
+            isCollapsedAdded = true
+        }.onFailure {
+            collapsedView = null
+            isCollapsedAdded = false
+            stopSelf()
+        }
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun attachOpenView(graph: com.statusisland.app.app.AppGraph) {
+        val wm = windowManager ?: return
+        detachOpenView()
+        val params = createBaseLayoutParams(currentSettings, fixedWidthPx = openWindowWidthPx())
+        openParams = params
 
         val composeView = ComposeView(this).apply {
             setViewTreeLifecycleOwner(this@IslandOverlayService)
@@ -169,23 +227,25 @@ class IslandOverlayService : LifecycleService(), SavedStateRegistryOwner, ViewMo
                 false
             }
             setContent {
-                OverlayRoot(graph = graph)
+                OverlayRoot(graph = graph, renderSlot = IslandRenderSlot.OPEN_ONLY)
             }
         }
 
-        overlayView = composeView
+        openView = composeView
         runCatching {
             wm.addView(composeView, params)
-            isViewAddedToWm = true
+            isOpenAdded = true
         }.onFailure {
-            overlayView = null
-            isViewAddedToWm = false
-            stopSelf()
+            openView = null
+            isOpenAdded = false
         }
     }
 
     @Composable
-    private fun OverlayRoot(graph: com.statusisland.app.app.AppGraph) {
+    private fun OverlayRoot(
+        graph: com.statusisland.app.app.AppGraph,
+        renderSlot: IslandRenderSlot,
+    ) {
         val settings by graph.effectiveSettings.collectAsStateWithLifecycle()
         val uiState by graph.eventManager.uiState.collectAsStateWithLifecycle()
         val flashState by graph.flashlightModule.state.collectAsStateWithLifecycle()
@@ -226,7 +286,7 @@ class IslandOverlayService : LifecycleService(), SavedStateRegistryOwner, ViewMo
                     label = "Crono",
                     icon = Icons.Rounded.Timer,
                     onClick = {
-                        LiveNotificationClassifier.openSystemClockApp(this@IslandOverlayService)
+                        LiveNotificationClassifier.openSystemClockStopwatch(this@IslandOverlayService)
                         graph.eventManager.collapse()
                     },
                 ),
@@ -243,19 +303,28 @@ class IslandOverlayService : LifecycleService(), SavedStateRegistryOwner, ViewMo
             )
         }
 
-        val shouldRender = !uiState.isHiddenByUser &&
-            (uiState.hasActiveEvent || settings.showWhenIdle || uiState.presentation == IslandPresentation.STACKED)
+        val isOpenSlot = renderSlot == IslandRenderSlot.OPEN_ONLY
+        val shouldRender = !uiState.isHiddenByUser && if (isOpenSlot) {
+            uiState.presentation != IslandPresentation.COLLAPSED &&
+                (uiState.hasActiveEvent || uiState.presentation == IslandPresentation.STACKED)
+        } else {
+            uiState.hasActiveEvent || settings.showWhenIdle || uiState.presentation == IslandPresentation.STACKED
+        }
         if (!shouldRender) return
 
         StatusTheme(accentColor = Color(settings.accentColorArgb)) {
-            val isOpen = uiState.presentation != IslandPresentation.COLLAPSED &&
-                (uiState.hasActiveEvent || uiState.presentation == IslandPresentation.STACKED)
             val outerInteraction = remember { MutableInteractionSource() }
             Box(
                 modifier = Modifier
-                    .wrapContentSize(Alignment.TopCenter)
                     .then(
-                        if (isOpen && settings.tapOutsideToCollapse) {
+                        if (isOpenSlot) {
+                            Modifier.fillMaxWidth()
+                        } else {
+                            Modifier.wrapContentSize(Alignment.TopCenter)
+                        },
+                    )
+                    .then(
+                        if (isOpenSlot && settings.tapOutsideToCollapse) {
                             Modifier.clickable(
                                 interactionSource = outerInteraction,
                                 indication = null,
@@ -273,9 +342,11 @@ class IslandOverlayService : LifecycleService(), SavedStateRegistryOwner, ViewMo
                     settings = settings,
                     registry = graph.featureRegistry,
                     quickActions = quickActions,
+                    renderSlot = renderSlot,
                     onToggleExpand = { graph.eventManager.toggleExpanded() },
                     onOpenStack = { graph.eventManager.openStack() },
                     onCollapse = { graph.eventManager.collapse() },
+                    onDismissEvent = { id -> graph.eventManager.dismissEvent(id) },
                     onHideIsland = { graph.eventManager.hideTemporarily() },
                     onInteract = { graph.eventManager.notifyInteraction() },
                     onNextEvent = { graph.eventManager.selectNextEvent() },
@@ -292,7 +363,10 @@ class IslandOverlayService : LifecycleService(), SavedStateRegistryOwner, ViewMo
         }
     }
 
-    private fun createBaseLayoutParams(settings: IslandSettings): WindowManager.LayoutParams {
+    private fun createBaseLayoutParams(
+        settings: IslandSettings,
+        fixedWidthPx: Int?,
+    ): WindowManager.LayoutParams {
         val flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
             WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
             WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
@@ -300,7 +374,7 @@ class IslandOverlayService : LifecycleService(), SavedStateRegistryOwner, ViewMo
             WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
 
         return WindowManager.LayoutParams(
-            WindowManager.LayoutParams.WRAP_CONTENT,
+            fixedWidthPx ?: WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,
             flags,
@@ -317,27 +391,30 @@ class IslandOverlayService : LifecycleService(), SavedStateRegistryOwner, ViewMo
         }
     }
 
-    private fun updateOverlayWindowParams(settings: IslandSettings) {
+    private fun updateWindowPosition(
+        view: ComposeView?,
+        params: WindowManager.LayoutParams?,
+        isAdded: Boolean,
+        settings: IslandSettings,
+        fixedWidthPx: Int?,
+    ) {
         val wm = windowManager ?: return
-        val view = overlayView ?: return
-        val params = layoutParams ?: return
+        if (view == null || params == null || !isAdded) return
         val targetY = computeTopOffsetPx(settings)
         val targetX = (settings.horizontalOffsetDp * resources.displayMetrics.density).roundToInt()
+        val targetWidth = fixedWidthPx ?: WindowManager.LayoutParams.WRAP_CONTENT
 
-        // Keep width & height WRAP_CONTENT ALWAYS — zero delayed resize jumps or sideways shift!
         if (params.x != targetX ||
             params.y != targetY ||
-            params.width != WindowManager.LayoutParams.WRAP_CONTENT ||
+            params.width != targetWidth ||
             params.height != WindowManager.LayoutParams.WRAP_CONTENT
         ) {
             params.x = targetX
             params.y = targetY
-            params.width = WindowManager.LayoutParams.WRAP_CONTENT
+            params.width = targetWidth
             params.height = WindowManager.LayoutParams.WRAP_CONTENT
             runCatching {
-                if (isViewAddedToWm) {
-                    wm.updateViewLayout(view, params)
-                }
+                wm.updateViewLayout(view, params)
             }
         }
     }
@@ -370,15 +447,33 @@ class IslandOverlayService : LifecycleService(), SavedStateRegistryOwner, ViewMo
         return (safeTopPx + userOffsetPx).coerceAtLeast(0)
     }
 
-    private fun detachOverlayView() {
-        val view = overlayView ?: return
-        if (isViewAddedToWm) {
+    private fun detachCollapsedView() {
+        val view = collapsedView ?: return
+        if (isCollapsedAdded) {
             runCatching {
                 windowManager?.removeViewImmediate(view)
             }
         }
-        overlayView = null
-        isViewAddedToWm = false
+        collapsedView = null
+        collapsedParams = null
+        isCollapsedAdded = false
+    }
+
+    private fun detachOpenView() {
+        val view = openView ?: return
+        if (isOpenAdded) {
+            runCatching {
+                windowManager?.removeViewImmediate(view)
+            }
+        }
+        openView = null
+        openParams = null
+        isOpenAdded = false
+    }
+
+    private fun detachAllViews() {
+        detachOpenView()
+        detachCollapsedView()
     }
 
     companion object {

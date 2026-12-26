@@ -105,7 +105,7 @@ class StopwatchFeatureModule(
         if (launch != null) {
             runCatching { context.startActivity(launch); return }
         }
-        LiveNotificationClassifier.openSystemClockApp(context)
+        LiveNotificationClassifier.openSystemClockStopwatch(context)
     }
 
     private fun publish(payload: MirroredLivePayload) {

@@ -632,13 +632,30 @@ internal object LiveNotificationClassifier {
         return totalSeconds * 1000L
     }
 
+    private fun tryLaunchSamsungClockTab(context: Context, tabIndex: Int): Boolean {
+        val intent = Intent().apply {
+            setClassName(
+                "com.sec.android.app.clockpackage",
+                "com.sec.android.app.clockpackage.ClockPackage",
+            )
+            putExtra("clockpackage.select.tab", tabIndex)
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+        }
+        return runCatching { context.startActivity(intent); true }.getOrDefault(false)
+    }
+
     fun openSystemClockTimer(context: Context) {
         val showTimers = Intent(AlarmClock.ACTION_SHOW_TIMERS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        val launched = runCatching { context.startActivity(showTimers); true }.getOrDefault(false)
-        if (!launched) {
-            val fallback = Intent(AlarmClock.ACTION_SHOW_ALARMS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            runCatching { context.startActivity(fallback) }
-        }
+        if (runCatching { context.startActivity(showTimers); true }.getOrDefault(false)) return
+        // Samsung Clock fallback targeting Timer tab (3)
+        if (tryLaunchSamsungClockTab(context, 3)) return
+        openSystemClockApp(context)
+    }
+
+    fun openSystemClockStopwatch(context: Context) {
+        // Samsung Clock targeting Stopwatch tab (2) before generic launcher
+        if (tryLaunchSamsungClockTab(context, 2)) return
+        openSystemClockApp(context)
     }
 
     fun openSystemClockApp(context: Context) {
@@ -656,7 +673,8 @@ internal object LiveNotificationClassifier {
                 if (runCatching { context.startActivity(intent); true }.getOrDefault(false)) return
             }
         }
-        openSystemClockTimer(context)
+        val fallback = Intent(AlarmClock.ACTION_SHOW_ALARMS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        runCatching { context.startActivity(fallback) }
     }
 
     fun openSystemRecorderApp(context: Context) {

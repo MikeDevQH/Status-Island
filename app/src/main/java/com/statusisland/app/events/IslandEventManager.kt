@@ -48,7 +48,7 @@ class IslandEventManager(
     val uiState: StateFlow<IslandUiState> = _uiState.asStateFlow()
 
     private val queuedEvents = LinkedHashMap<String, IslandEvent>()
-    private val dismissedIds = HashMap<String, Long>()
+    private val dismissedSignatures = HashMap<String, Long>()
     private val seenTransientIds = HashSet<String>()
     private val seenEventIds = HashSet<String>()
     private val suppressedEventSignatures = HashMap<String, Long>()
@@ -180,6 +180,7 @@ class IslandEventManager(
 
     fun showIsland() {
         suppressedEventSignatures.clear()
+        dismissedSignatures.clear()
         _uiState.update { it.copy(isHiddenByUser = false) }
     }
 
@@ -205,17 +206,25 @@ class IslandEventManager(
     }
 
     fun dismissEvent(eventId: String) {
-        dismissedIds[eventId] = nowMs()
+        val target = _uiState.value.activeEvents.firstOrNull { it.id == eventId }
+            ?: queuedEvents[eventId]
+        dismissedSignatures[eventId] = target?.timestampMs ?: nowMs()
         queuedEvents.remove(eventId)
         if (userPinnedEventId == eventId) {
             userPinnedEventId = null
         }
-        val remaining = _uiState.value.activeEvents.filterNot { it.id == eventId }
-        val nextPrimary = remaining.firstOrNull()
+        val currentState = _uiState.value
+        val remaining = currentState.activeEvents.filterNot { it.id == eventId }
+        val currentPrimary = currentState.primaryEvent
+        val nextPrimary = if (currentPrimary != null && currentPrimary.id != eventId) {
+            remaining.firstOrNull { it.id == currentPrimary.id } ?: remaining.firstOrNull()
+        } else {
+            remaining.firstOrNull()
+        }
         val nextPresentation = if (nextPrimary == null) {
             IslandPresentation.COLLAPSED
         } else {
-            _uiState.value.presentation
+            currentState.presentation
         }
         _uiState.update {
             it.copy(
@@ -244,13 +253,17 @@ class IslandEventManager(
 
     private fun reconcileEvents(settings: IslandSettings, rawEvents: List<IslandEvent>) {
         val currentMs = nowMs()
-        // Prune expired dismissals after 30s
-        dismissedIds.entries.removeIf { currentMs - it.value > 30_000L }
+        // Prune dismissed signatures when an event stops completely or emits a new trigger timestamp
+        val rawById = rawEvents.associateBy { it.id }
+        dismissedSignatures.entries.removeIf { (id, sig) ->
+            val current = rawById[id]
+            current == null || current.timestampMs != sig
+        }
 
         val validEvents = rawEvents
             .asSequence()
             .filter { it.featureId in settings.enabledFeatures }
-            .filter { it.id !in dismissedIds }
+            .filter { dismissedSignatures[it.id] != it.timestampMs }
             .filter { it.expiresAtMs == null || it.expiresAtMs > currentMs }
             .sortedWith(
                 compareByDescending<IslandEvent> { it.priority.weight }
