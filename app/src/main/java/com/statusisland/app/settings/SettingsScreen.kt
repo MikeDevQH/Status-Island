@@ -30,6 +30,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.AutoAwesome
@@ -211,6 +212,54 @@ fun StatusSettingsScreen(
 
     val anyDirty = colorsDirty || geometryDirty || motionDirty
     var showUnsavedExitDialog by rememberSaveable { mutableStateOf(false) }
+    var pendingTab by rememberSaveable { mutableStateOf<SettingsTab?>(null) }
+
+    fun discardColorsDraft() {
+        draftBgArgb = settings.backgroundColorArgb
+        draftAccentArgb = settings.accentColorArgb
+        draftTransparency = settings.transparency
+        draftColorMode = settings.dynamicColorMode
+    }
+
+    fun discardGeometryDraft() {
+        draftWidthDp = settings.collapsedWidthDp
+        draftHeightDp = settings.collapsedHeightDp
+        draftVerticalDp = settings.verticalOffsetDp
+        draftHorizontalDp = settings.horizontalOffsetDp
+        draftCornerDp = settings.cornerRadiusDp
+        draftIconDp = settings.iconSizeDp
+    }
+
+    fun discardMotionDraft() {
+        draftEventDurationMs = settings.eventDisplayDurationMs
+        draftAutoCollapse = settings.autoCollapseEnabled
+        draftAutoCollapseDelayMs = settings.autoCollapseDelayMs
+        draftTapOutside = settings.tapOutsideToCollapse
+        draftSwipeDownQuickAccess = settings.swipeDownQuickAccessEnabled
+        draftSwipeUpToHide = settings.swipeUpToHideEnabled
+        draftSwipeSidesToSwitch = settings.swipeSidesToSwitchEnabled
+        draftHideLandscape = settings.hideInLandscape
+        draftShowWhenIdle = settings.showWhenIdle
+    }
+
+    fun discardAllDrafts() {
+        viewModel.clearLiveDraft()
+        discardColorsDraft()
+        discardGeometryDraft()
+        discardMotionDraft()
+    }
+
+    fun completePendingNavigation() {
+        val nextTab = pendingTab
+        pendingTab = null
+        val exiting = showUnsavedExitDialog
+        showUnsavedExitDialog = false
+        if (nextTab != null) {
+            currentTab = nextTab
+        } else if (exiting) {
+            (context as? Activity)?.finish()
+        }
+    }
 
     // Immediately mirror draft tweaks onto the REAL floating overlay without persisting!
     LaunchedEffect(previewSettings, anyDirty) {
@@ -219,22 +268,40 @@ fun StatusSettingsScreen(
 
     // Intercept Back when unsaved edits exist so user can Save, Discard, or Keep editing
     BackHandler(enabled = anyDirty) {
+        pendingTab = null
         showUnsavedExitDialog = true
     }
 
-    if (showUnsavedExitDialog) {
+    val showUnsavedDialog = showUnsavedExitDialog || pendingTab != null
+    if (showUnsavedDialog) {
+        val isSwitchingTab = pendingTab != null
         AlertDialog(
-            onDismissRequest = { showUnsavedExitDialog = false },
+            onDismissRequest = {
+                showUnsavedExitDialog = false
+                pendingTab = null
+            },
+            icon = {
+                Icon(
+                    imageVector = Icons.Rounded.WarningAmber,
+                    contentDescription = null,
+                    tint = Color(0xFFF59E0B),
+                )
+            },
             title = { Text("Cambios sin guardar") },
             text = {
-                Text("Tienes ajustes modificados sin confirmar. ¿Quieres guardarlos antes de salir o descartarlos?")
+                Text(
+                    if (isSwitchingTab) {
+                        "Tienes ajustes modificados sin confirmar. ¿Quieres guardarlos antes de cambiar de pestaña o descartarlos?"
+                    } else {
+                        "Tienes ajustes modificados sin confirmar. ¿Quieres guardarlos antes de salir o descartarlos?"
+                    },
+                )
             },
             confirmButton = {
                 Button(
                     onClick = {
                         viewModel.applyAllDrafts(previewSettings)
-                        showUnsavedExitDialog = false
-                        (context as? Activity)?.finish()
+                        completePendingNavigation()
                     },
                 ) {
                     Text("Guardar")
@@ -244,34 +311,22 @@ fun StatusSettingsScreen(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     TextButton(
                         onClick = {
-                            viewModel.clearLiveDraft()
-                            draftBgArgb = settings.backgroundColorArgb
-                            draftAccentArgb = settings.accentColorArgb
-                            draftTransparency = settings.transparency
-                            draftColorMode = settings.dynamicColorMode
-                            draftWidthDp = settings.collapsedWidthDp
-                            draftHeightDp = settings.collapsedHeightDp
-                            draftVerticalDp = settings.verticalOffsetDp
-                            draftHorizontalDp = settings.horizontalOffsetDp
-                            draftCornerDp = settings.cornerRadiusDp
-                            draftIconDp = settings.iconSizeDp
-                            draftEventDurationMs = settings.eventDisplayDurationMs
-                            draftAutoCollapse = settings.autoCollapseEnabled
-                            draftAutoCollapseDelayMs = settings.autoCollapseDelayMs
-                            draftTapOutside = settings.tapOutsideToCollapse
-                            draftSwipeDownQuickAccess = settings.swipeDownQuickAccessEnabled
-                            draftSwipeUpToHide = settings.swipeUpToHideEnabled
-                            draftSwipeSidesToSwitch = settings.swipeSidesToSwitchEnabled
-                            draftHideLandscape = settings.hideInLandscape
-                            draftShowWhenIdle = settings.showWhenIdle
-                            showUnsavedExitDialog = false
-                            (context as? Activity)?.finish()
+                            discardAllDrafts()
+                            completePendingNavigation()
                         },
                     ) {
                         Text("Descartar")
                     }
-                    TextButton(onClick = { showUnsavedExitDialog = false }) {
-                        Text("Cancelar")
+                    TextButton(
+                        onClick = {
+                            showUnsavedExitDialog = false
+                            pendingTab = null
+                        },
+                    ) {
+                        Text(
+                            text = "Cancelar",
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
                     }
                 }
             },
@@ -336,16 +391,16 @@ fun StatusSettingsScreen(
                                 letterSpacing = (-0.4).sp,
                             )
                             Text(
-                                text = if (settings.isIslandEnabled && perms.canDrawOverlays) {
-                                    "Activa en pantalla"
-                                } else {
-                                    "En pausa"
+                                text = when {
+                                    anyDirty -> "Cambios sin guardar"
+                                    settings.isIslandEnabled && perms.canDrawOverlays -> "Activa en pantalla"
+                                    else -> "En pausa"
                                 },
                                 fontSize = 11.sp,
-                                color = if (settings.isIslandEnabled && perms.canDrawOverlays) {
-                                    primary
-                                } else {
-                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                color = when {
+                                    anyDirty -> Color(0xFFF59E0B)
+                                    settings.isIslandEnabled && perms.canDrawOverlays -> primary
+                                    else -> MaterialTheme.colorScheme.onSurfaceVariant
                                 },
                             )
                         }
@@ -380,7 +435,16 @@ fun StatusSettingsScreen(
                 SettingsTab.entries.forEach { tab ->
                     NavigationBarItem(
                         selected = tab == currentTab,
-                        onClick = { currentTab = tab },
+                        onClick = {
+                            if (tab != currentTab) {
+                                if (anyDirty) {
+                                    showUnsavedExitDialog = false
+                                    pendingTab = tab
+                                } else {
+                                    currentTab = tab
+                                }
+                            }
+                        },
                         icon = { Icon(tab.icon, contentDescription = tab.label) },
                         label = { Text(tab.label, fontSize = 11.sp) },
                         colors = NavigationBarItemDefaults.colors(
@@ -489,12 +553,7 @@ fun StatusSettingsScreen(
                             onSelectAccent = { draftAccentArgb = it },
                             onTransparencyChange = { draftTransparency = it },
                             onSelectColorMode = { draftColorMode = it },
-                            onDiscard = {
-                                draftBgArgb = settings.backgroundColorArgb
-                                draftAccentArgb = settings.accentColorArgb
-                                draftTransparency = settings.transparency
-                                draftColorMode = settings.dynamicColorMode
-                            },
+                            onDiscard = ::discardColorsDraft,
                             onApply = {
                                 viewModel.applyColors(
                                     backgroundArgb = draftBgArgb,
@@ -582,18 +641,11 @@ fun StatusSettingsScreen(
                                 valueRange = 12f..28f,
                                 onValueChange = { draftIconDp = it },
                             )
-                            ApplyResetRow(
-                                resetLabel = "Restablecer",
+                            DraftActionBar(
+                                isDirty = geometryDirty,
                                 applyLabel = "Aceptar",
-                                applyEnabled = geometryDirty,
-                                onReset = {
-                                    draftWidthDp = defaults.collapsedWidthDp
-                                    draftHeightDp = defaults.collapsedHeightDp
-                                    draftVerticalDp = defaults.verticalOffsetDp
-                                    draftHorizontalDp = defaults.horizontalOffsetDp
-                                    draftCornerDp = defaults.cornerRadiusDp
-                                    draftIconDp = defaults.iconSizeDp
-                                },
+                                factoryResetLabel = "Restablecer valores de fábrica",
+                                onDiscard = ::discardGeometryDraft,
                                 onApply = {
                                     viewModel.applyGeometry(
                                         collapsedWidthDp = draftWidthDp,
@@ -603,6 +655,14 @@ fun StatusSettingsScreen(
                                         cornerRadiusDp = draftCornerDp,
                                         iconSizeDp = draftIconDp,
                                     )
+                                },
+                                onFactoryReset = {
+                                    draftWidthDp = defaults.collapsedWidthDp
+                                    draftHeightDp = defaults.collapsedHeightDp
+                                    draftVerticalDp = defaults.verticalOffsetDp
+                                    draftHorizontalDp = defaults.horizontalOffsetDp
+                                    draftCornerDp = defaults.cornerRadiusDp
+                                    draftIconDp = defaults.iconSizeDp
                                 },
                             )
                         }
@@ -679,21 +739,11 @@ fun StatusSettingsScreen(
                                 checked = draftShowWhenIdle,
                                 onCheckedChange = { draftShowWhenIdle = it },
                             )
-                            ApplyResetRow(
-                                resetLabel = "Reiniciar",
+                            DraftActionBar(
+                                isDirty = motionDirty,
                                 applyLabel = "Aceptar",
-                                applyEnabled = motionDirty,
-                                onReset = {
-                                    draftEventDurationMs = defaults.eventDisplayDurationMs
-                                    draftAutoCollapse = defaults.autoCollapseEnabled
-                                    draftAutoCollapseDelayMs = defaults.autoCollapseDelayMs
-                                    draftTapOutside = defaults.tapOutsideToCollapse
-                                    draftSwipeDownQuickAccess = defaults.swipeDownQuickAccessEnabled
-                                    draftSwipeUpToHide = defaults.swipeUpToHideEnabled
-                                    draftSwipeSidesToSwitch = defaults.swipeSidesToSwitchEnabled
-                                    draftHideLandscape = defaults.hideInLandscape
-                                    draftShowWhenIdle = defaults.showWhenIdle
-                                },
+                                factoryResetLabel = "Restablecer valores de fábrica",
+                                onDiscard = ::discardMotionDraft,
                                 onApply = {
                                     viewModel.applyMotion(
                                         eventDisplayDurationMs = draftEventDurationMs,
@@ -706,6 +756,17 @@ fun StatusSettingsScreen(
                                         hideInLandscape = draftHideLandscape,
                                         showWhenIdle = draftShowWhenIdle,
                                     )
+                                },
+                                onFactoryReset = {
+                                    draftEventDurationMs = defaults.eventDisplayDurationMs
+                                    draftAutoCollapse = defaults.autoCollapseEnabled
+                                    draftAutoCollapseDelayMs = defaults.autoCollapseDelayMs
+                                    draftTapOutside = defaults.tapOutsideToCollapse
+                                    draftSwipeDownQuickAccess = defaults.swipeDownQuickAccessEnabled
+                                    draftSwipeUpToHide = defaults.swipeUpToHideEnabled
+                                    draftSwipeSidesToSwitch = defaults.swipeSidesToSwitchEnabled
+                                    draftHideLandscape = defaults.hideInLandscape
+                                    draftShowWhenIdle = defaults.showWhenIdle
                                 },
                             )
                         }
@@ -805,38 +866,100 @@ fun StatusSettingsScreen(
 }
 
 @Composable
-private fun ApplyResetRow(
-    resetLabel: String,
+private fun DraftActionBar(
+    isDirty: Boolean,
     applyLabel: String,
-    applyEnabled: Boolean,
-    onReset: () -> Unit,
+    onDiscard: () -> Unit,
     onApply: () -> Unit,
+    factoryResetLabel: String? = null,
+    onFactoryReset: (() -> Unit)? = null,
 ) {
-    Spacer(modifier = Modifier.height(4.dp))
-    Row(
+    Spacer(modifier = Modifier.height(6.dp))
+    Column(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        OutlinedButton(
-            onClick = onReset,
-            modifier = Modifier.weight(1f),
-        ) {
-            Icon(Icons.Rounded.RestartAlt, contentDescription = null, modifier = Modifier.size(16.dp))
-            Spacer(modifier = Modifier.width(6.dp))
-            Text(resetLabel, fontSize = 12.sp)
+        if (isDirty) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier
+                    .clip(CircleShape)
+                    .background(Color(0xFFF59E0B).copy(alpha = 0.14f))
+                    .padding(horizontal = 10.dp, vertical = 4.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(6.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFFF59E0B)),
+                )
+                Text(
+                    text = "Cambios sin guardar",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color(0xFFF59E0B),
+                )
+            }
         }
-        Button(
-            onClick = onApply,
-            enabled = applyEnabled,
-            colors = ButtonDefaults.buttonColors(
-                containerColor = MaterialTheme.colorScheme.primary,
-                contentColor = MaterialTheme.colorScheme.onPrimary,
-            ),
-            modifier = Modifier.weight(1f),
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(16.dp))
-            Spacer(modifier = Modifier.width(6.dp))
-            Text(applyLabel, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            OutlinedButton(
+                onClick = onDiscard,
+                enabled = isDirty,
+                modifier = Modifier
+                    .weight(1f)
+                    .height(44.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.Undo,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp),
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("Descartar", fontSize = 12.sp, fontWeight = FontWeight.Medium)
+            }
+            Button(
+                onClick = onApply,
+                enabled = isDirty,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.primary,
+                    contentColor = MaterialTheme.colorScheme.onPrimary,
+                ),
+                modifier = Modifier
+                    .weight(1f)
+                    .height(44.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Check,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp),
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(applyLabel, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            }
+        }
+        if (factoryResetLabel != null && onFactoryReset != null) {
+            TextButton(
+                onClick = onFactoryReset,
+                modifier = Modifier.align(Alignment.CenterHorizontally),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.RestartAlt,
+                    contentDescription = null,
+                    modifier = Modifier.size(15.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = factoryResetLabel,
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
     }
 }
@@ -1397,15 +1520,6 @@ private fun ColorCustomizationCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
-
-                if (isDirty) {
-                    Text(
-                        text = "Sin guardar",
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = Color(0xFFF59E0B),
-                    )
-                }
             }
         }
 
@@ -1417,11 +1531,10 @@ private fun ColorCustomizationCard(
             onValueChange = onTransparencyChange,
         )
 
-        ApplyResetRow(
-            resetLabel = "Descartar",
+        DraftActionBar(
+            isDirty = isDirty,
             applyLabel = "Aceptar colores",
-            applyEnabled = isDirty,
-            onReset = onDiscard,
+            onDiscard = onDiscard,
             onApply = onApply,
         )
     }
