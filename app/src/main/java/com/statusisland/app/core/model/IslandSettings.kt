@@ -18,9 +18,10 @@ enum class FeatureId(
 
 enum class IslandStyle(val label: String, val description: String) {
     LIQUID_GLASS("Cristal líquido", "Translúcido con un brillo suave en el borde superior"),
-    OBSIDIAN_EDGE("Negro mate", "Oscuro, limpio y discreto con contorno fino"),
-    AURORA_HALO("Borde luminoso", "Contorno suave que brilla con el color activo"),
-    FROST_CAPSULE("Esmerilado", "Acabado satinado con luz difusa alrededor"),
+    PURE_BORDERLESS("Sin bordes", "Puro y limpio, sin ninguna línea alrededor para fundirse con la cámara"),
+    OBSIDIAN_EDGE("Titanio satinado", "Acabado metálico oscuro con luz diagonal y filo sutil"),
+    AURORA_HALO("Aura luminosa", "Brillo de color en el contorno y resplandor interior suave"),
+    FROST_CAPSULE("Hielo esmerilado", "Translúcido satinado con reflejo perlado y bordes claros"),
 }
 
 enum class DynamicColorMode(val label: String, val description: String) {

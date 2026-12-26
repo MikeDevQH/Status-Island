@@ -768,9 +768,8 @@ fun StatusSettingsScreen(
                             )
                             HorizontalDivider(color = Color.White.copy(alpha = 0.05f))
                             IslandStyle.entries.forEach { style ->
-                                SelectableOptionRow(
-                                    title = style.label,
-                                    subtitle = style.description,
+                                StyleFinishOptionRow(
+                                    style = style,
                                     selected = settings.islandStyle == style,
                                     accentColor = primary,
                                     onClick = { viewModel.setIslandStyle(style) },
@@ -2865,6 +2864,101 @@ private fun SliderSettingRow(
                 inactiveTrackColor = Color.White.copy(alpha = 0.14f),
             ),
         )
+    }
+}
+
+@Composable
+private fun StyleFinishOptionRow(
+    style: IslandStyle,
+    selected: Boolean,
+    accentColor: Color,
+    onClick: () -> Unit,
+) {
+    val swatchShape = CircleShape
+    val swatchBorder = when (style) {
+        IslandStyle.PURE_BORDERLESS -> null
+        IslandStyle.LIQUID_GLASS -> androidx.compose.foundation.BorderStroke(
+            width = 1.2.dp,
+            brush = Brush.verticalGradient(
+                listOf(Color.White.copy(alpha = 0.55f), accentColor.copy(alpha = 0.35f), Color.White.copy(alpha = 0.10f)),
+            ),
+        )
+        IslandStyle.OBSIDIAN_EDGE -> androidx.compose.foundation.BorderStroke(
+            width = 1.dp,
+            brush = Brush.verticalGradient(
+                listOf(Color.White.copy(alpha = 0.28f), Color.White.copy(alpha = 0.06f), Color.Black.copy(alpha = 0.4f)),
+            ),
+        )
+        IslandStyle.AURORA_HALO -> androidx.compose.foundation.BorderStroke(
+            width = 1.5.dp,
+            brush = Brush.linearGradient(
+                listOf(accentColor, Color(0xFF60A5FA), accentColor.copy(alpha = 0.3f)),
+            ),
+        )
+        IslandStyle.FROST_CAPSULE -> androidx.compose.foundation.BorderStroke(
+            width = 1.1.dp,
+            brush = Brush.linearGradient(
+                listOf(Color.White.copy(alpha = 0.8f), Color.White.copy(alpha = 0.2f), Color.White.copy(alpha = 0.5f)),
+            ),
+        )
+    }
+    val swatchFill = when (style) {
+        IslandStyle.PURE_BORDERLESS -> Brush.horizontalGradient(listOf(Color(0xFF000000), Color(0xFF000000)))
+        IslandStyle.LIQUID_GLASS -> Brush.verticalGradient(listOf(Color(0xFF272B35), Color(0xFF0B0D12)))
+        IslandStyle.OBSIDIAN_EDGE -> Brush.linearGradient(listOf(Color(0xFF23252A), Color(0xFF08090B)))
+        IslandStyle.AURORA_HALO -> Brush.linearGradient(
+            listOf(accentColor.copy(alpha = 0.36f), Color(0xFF0B0D12), Color(0xFF818CF8).copy(alpha = 0.26f)),
+        )
+        IslandStyle.FROST_CAPSULE -> Brush.linearGradient(listOf(Color(0xFF647082), Color(0xFF3E4654)))
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(
+                if (selected) accentColor.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.03f),
+            )
+            .border(
+                width = 0.9.dp,
+                color = if (selected) accentColor.copy(alpha = 0.65f) else Color.Transparent,
+                shape = RoundedCornerShape(14.dp),
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .width(42.dp)
+                .height(22.dp)
+                .clip(swatchShape)
+                .background(brush = swatchFill)
+                .then(
+                    if (swatchBorder != null) {
+                        Modifier.border(swatchBorder, swatchShape)
+                    } else {
+                        Modifier
+                    },
+                ),
+        )
+        Column(modifier = Modifier.weight(1f)) {
+            Text(text = style.label, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            Text(
+                text = style.description,
+                fontSize = 12.sp,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        if (selected) {
+            Icon(
+                imageVector = Icons.Rounded.CheckCircle,
+                contentDescription = "Seleccionado",
+                tint = accentColor,
+                modifier = Modifier.size(20.dp),
+            )
+        }
     }
 }
 

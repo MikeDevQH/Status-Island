@@ -48,9 +48,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -138,10 +140,12 @@ private fun resolveEventColors(
         baseBg
     }
 
-    val finalAlpha = if (settings.islandStyle == IslandStyle.LIQUID_GLASS) {
-        (settings.transparency * 0.84f).coerceIn(0.42f, 0.90f)
-    } else {
-        settings.transparency
+    val finalAlpha = when (settings.islandStyle) {
+        IslandStyle.LIQUID_GLASS -> (settings.transparency * 0.84f).coerceIn(0.42f, 0.90f)
+        IslandStyle.FROST_CAPSULE -> (settings.transparency * 0.72f).coerceIn(0.48f, 0.82f)
+        IslandStyle.PURE_BORDERLESS -> settings.transparency
+        IslandStyle.OBSIDIAN_EDGE -> settings.transparency.coerceAtLeast(0.88f)
+        IslandStyle.AURORA_HALO -> (settings.transparency * 0.94f).coerceIn(0.62f, 0.96f)
     }
 
     return buildIslandColors(
@@ -150,13 +154,15 @@ private fun resolveEventColors(
     )
 }
 
-private fun surfaceBorderFor(
+internal fun surfaceBorderFor(
     style: IslandStyle,
     colors: IslandColors,
     isOpen: Boolean,
     hasProgressRing: Boolean,
-): BorderStroke = when {
+): BorderStroke? = when {
     hasProgressRing -> BorderStroke(1.dp, colors.onSurface.copy(alpha = 0.08f))
+    style == IslandStyle.PURE_BORDERLESS -> null
+    // Liquid Glass stays untouched per design preference
     style == IslandStyle.LIQUID_GLASS -> BorderStroke(
         width = 1.1.dp,
         brush = Brush.verticalGradient(
@@ -167,35 +173,46 @@ private fun surfaceBorderFor(
             ),
         ),
     )
+    style == IslandStyle.OBSIDIAN_EDGE -> BorderStroke(
+        width = 0.95.dp,
+        brush = Brush.verticalGradient(
+            colors = listOf(
+                Color.White.copy(alpha = if (colors.isLightSurface) 0.42f else 0.20f),
+                Color.White.copy(alpha = if (colors.isLightSurface) 0.12f else 0.05f),
+                Color.Black.copy(alpha = if (colors.isLightSurface) 0.10f else 0.35f),
+            ),
+        ),
+    )
     style == IslandStyle.AURORA_HALO -> BorderStroke(
-        width = 1.15.dp,
+        width = if (isOpen) 1.55.dp else 1.35.dp,
         brush = Brush.linearGradient(
             colors = listOf(
-                colors.accentOnSurface.copy(alpha = if (isOpen) 0.82f else 0.56f),
-                colors.accent.copy(alpha = if (isOpen) 0.34f else 0.22f),
-                colors.borderColor,
+                colors.accentOnSurface.copy(alpha = if (isOpen) 0.95f else 0.80f),
+                lerp(colors.accentOnSurface, Color(0xFF60A5FA), 0.38f).copy(alpha = if (isOpen) 0.70f else 0.55f),
+                colors.accent.copy(alpha = if (isOpen) 0.40f else 0.26f),
             ),
         ),
     )
     style == IslandStyle.FROST_CAPSULE -> BorderStroke(
-        width = 0.9.dp,
-        brush = Brush.verticalGradient(
+        width = 1.0.dp,
+        brush = Brush.linearGradient(
             colors = listOf(
-                colors.onSurface.copy(alpha = 0.26f),
-                colors.onSurface.copy(alpha = 0.07f),
+                Color.White.copy(alpha = if (colors.isLightSurface) 0.85f else 0.50f),
+                Color.White.copy(alpha = if (colors.isLightSurface) 0.35f else 0.14f),
+                Color.White.copy(alpha = if (colors.isLightSurface) 0.58f else 0.30f),
             ),
         ),
     )
-    else -> BorderStroke(0.75.dp, colors.borderColor)
+    else -> null
 }
 
-private fun Modifier.liquidGlassSheen(
-    enabled: Boolean,
+private fun Modifier.islandSurfaceFinish(
+    style: IslandStyle,
     colors: IslandColors,
-): Modifier = if (!enabled) {
-    this
-} else {
-    this.background(
+    isOpen: Boolean,
+): Modifier = when (style) {
+    // Liquid Glass stays strictly untouched
+    IslandStyle.LIQUID_GLASS -> this.background(
         brush = Brush.verticalGradient(
             colors = listOf(
                 Color.White.copy(alpha = if (colors.isLightSurface) 0.26f else 0.12f),
@@ -204,6 +221,112 @@ private fun Modifier.liquidGlassSheen(
             ),
         ),
     )
+    IslandStyle.PURE_BORDERLESS -> this
+    IslandStyle.OBSIDIAN_EDGE -> this.drawWithCache {
+        val metallicSheen = Brush.linearGradient(
+            colors = listOf(
+                Color.White.copy(alpha = if (colors.isLightSurface) 0.18f else 0.085f),
+                Color.Transparent,
+                Color.Black.copy(alpha = if (colors.isLightSurface) 0.06f else 0.22f),
+            ),
+            start = Offset(0f, 0f),
+            end = Offset(size.width * 0.85f, size.height),
+        )
+        val topBevel = Brush.horizontalGradient(
+            colors = listOf(
+                Color.Transparent,
+                Color.White.copy(alpha = if (colors.isLightSurface) 0.36f else 0.16f),
+                Color.Transparent,
+            ),
+        )
+        onDrawBehind {
+            drawRect(brush = metallicSheen)
+            drawRect(
+                brush = topBevel,
+                topLeft = Offset(size.width * 0.12f, 0f),
+                size = androidx.compose.ui.geometry.Size(size.width * 0.76f, 1.dp.toPx()),
+            )
+        }
+    }
+    IslandStyle.AURORA_HALO -> this.drawWithCache {
+        val auraRadius = maxOf(size.width, size.height) * 0.78f
+        val leftGlow = Brush.radialGradient(
+            colors = listOf(
+                colors.accentOnSurface.copy(alpha = if (isOpen) 0.22f else 0.20f),
+                Color.Transparent,
+            ),
+            center = Offset(size.width * 0.16f, size.height * 0.05f),
+            radius = auraRadius,
+        )
+        val rightGlow = Brush.radialGradient(
+            colors = listOf(
+                lerp(colors.accent, Color(0xFF818CF8), 0.35f).copy(alpha = if (isOpen) 0.16f else 0.14f),
+                Color.Transparent,
+            ),
+            center = Offset(size.width * 0.88f, size.height * 0.92f),
+            radius = auraRadius * 0.82f,
+        )
+        onDrawBehind {
+            drawRect(brush = leftGlow)
+            drawRect(brush = rightGlow)
+        }
+    }
+    IslandStyle.FROST_CAPSULE -> this.drawWithCache {
+        val frostWash = Brush.linearGradient(
+            colors = listOf(
+                Color.White.copy(alpha = if (colors.isLightSurface) 0.34f else 0.18f),
+                Color.White.copy(alpha = if (colors.isLightSurface) 0.14f else 0.06f),
+                Color.White.copy(alpha = if (colors.isLightSurface) 0.24f else 0.11f),
+            ),
+            start = Offset(0f, 0f),
+            end = Offset(size.width, size.height),
+        )
+        val pearlBand = Brush.verticalGradient(
+            colors = listOf(
+                Color.White.copy(alpha = if (colors.isLightSurface) 0.24f else 0.12f),
+                Color.Transparent,
+            ),
+            startY = 0f,
+            endY = (size.height * 0.45f).coerceAtLeast(1f),
+        )
+        onDrawBehind {
+            drawRect(brush = frostWash)
+            drawRect(brush = pearlBand)
+        }
+    }
+}
+
+private fun shadowForStyle(
+    style: IslandStyle,
+    colors: IslandColors,
+    isOpen: Boolean,
+): Triple<Dp, Color, Color> = when (style) {
+    IslandStyle.PURE_BORDERLESS -> if (isOpen) {
+        Triple(14.dp, Color.Black.copy(alpha = 0.40f), Color.Black.copy(alpha = 0.48f))
+    } else {
+        Triple(0.dp, Color.Transparent, Color.Transparent)
+    }
+    IslandStyle.AURORA_HALO -> if (isOpen) {
+        Triple(18.dp, colors.accentOnSurface.copy(alpha = 0.38f), colors.accentOnSurface.copy(alpha = 0.46f))
+    } else {
+        Triple(8.dp, colors.accentOnSurface.copy(alpha = 0.34f), colors.accentOnSurface.copy(alpha = 0.40f))
+    }
+    IslandStyle.FROST_CAPSULE -> if (isOpen) {
+        Triple(14.dp, Color.White.copy(alpha = 0.18f), Color.Black.copy(alpha = 0.26f))
+    } else {
+        Triple(6.dp, Color.White.copy(alpha = 0.14f), Color.Black.copy(alpha = 0.20f))
+    }
+    IslandStyle.OBSIDIAN_EDGE -> if (isOpen) {
+        Triple(18.dp, Color.Black.copy(alpha = 0.50f), Color.Black.copy(alpha = 0.58f))
+    } else {
+        Triple(7.dp, Color.Black.copy(alpha = 0.42f), Color.Black.copy(alpha = 0.48f))
+    }
+    // Liquid Glass stays untouched
+    IslandStyle.LIQUID_GLASS -> if (isOpen) {
+        Triple(16.dp, colors.accent.copy(alpha = 0.24f), colors.accent.copy(alpha = 0.30f))
+    } else {
+        Triple(5.dp, colors.accent.copy(alpha = 0.24f), colors.accent.copy(alpha = 0.30f))
+    }
 }
 
 data class IslandQuickAction(
@@ -518,6 +641,11 @@ fun StatusIslandContainer(
                         onCloseAnimationFinished?.invoke()
                     }
                 }
+                val (shadowElev, shadowAmbient, shadowSpot) = shadowForStyle(
+                    style = settings.islandStyle,
+                    colors = islandColors,
+                    isOpen = isExpanded,
+                )
                 Surface(
                     modifier = Modifier
                         .then(
@@ -536,10 +664,10 @@ fun StatusIslandContainer(
                             },
                         )
                         .shadow(
-                            elevation = if (isExpanded) 16.dp else 5.dp,
+                            elevation = shadowElev,
                             shape = shape,
-                            ambientColor = islandColors.accent.copy(alpha = 0.24f),
-                            spotColor = islandColors.accent.copy(alpha = 0.30f),
+                            ambientColor = shadowAmbient,
+                            spotColor = shadowSpot,
                         )
                         .then(
                             if (collapsedProgress != null) {
@@ -670,9 +798,10 @@ fun StatusIslandContainer(
                 ) {
                     Box(
                         modifier = Modifier
-                            .liquidGlassSheen(
-                                enabled = settings.islandStyle == IslandStyle.LIQUID_GLASS,
+                            .islandSurfaceFinish(
+                                style = settings.islandStyle,
                                 colors = islandColors,
+                                isOpen = isExpanded,
                             ),
                     ) {
                         if (!isExpanded || primaryEvent == null) {
@@ -979,6 +1108,11 @@ private fun StackedDeckContainer(
                     val cardColors = resolveEventColors(item, settings)
                     val cardShape = RoundedCornerShape(26.dp)
                     CompositionLocalProvider(LocalIslandColors provides cardColors) {
+                        val (cardElev, cardAmbient, cardSpot) = shadowForStyle(
+                            style = settings.islandStyle,
+                            colors = cardColors,
+                            isOpen = true,
+                        )
                         Surface(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -987,10 +1121,10 @@ private fun StackedDeckContainer(
                                     index = (idx + 1).coerceAtMost(3),
                                 )
                                 .shadow(
-                                    elevation = 12.dp,
+                                    elevation = cardElev,
                                     shape = cardShape,
-                                    ambientColor = cardColors.accent.copy(alpha = 0.22f),
-                                    spotColor = cardColors.accent.copy(alpha = 0.28f),
+                                    ambientColor = cardAmbient,
+                                    spotColor = cardSpot,
                                 )
                                 .clickable { onSelectAndExpand(item.id) },
                             shape = cardShape,
@@ -1004,9 +1138,10 @@ private fun StackedDeckContainer(
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .liquidGlassSheen(
-                                        enabled = settings.islandStyle == IslandStyle.LIQUID_GLASS,
+                                    .islandSurfaceFinish(
+                                        style = settings.islandStyle,
                                         colors = cardColors,
+                                        isOpen = true,
                                     )
                                     .padding(horizontal = 16.dp, vertical = 12.dp),
                             ) {
@@ -1083,16 +1218,21 @@ private fun StackedDeckContainer(
             val dockColors = LocalIslandColors.current
             val dockShape = RoundedCornerShape(24.dp)
             val dockIndex = (events.size + 1).coerceAtMost(3)
+            val (dockElev, dockAmbient, dockSpot) = shadowForStyle(
+                style = settings.islandStyle,
+                colors = dockColors,
+                isOpen = true,
+            )
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
                     .then(closeOnSwipeUpModifier)
                     .deckCascadeItem(progress = { deckProgress.value }, index = dockIndex)
                     .shadow(
-                        elevation = 10.dp,
+                        elevation = (dockElev - 2.dp).coerceAtLeast(0.dp),
                         shape = dockShape,
-                        ambientColor = dockColors.accent.copy(alpha = 0.18f),
-                        spotColor = dockColors.accent.copy(alpha = 0.22f),
+                        ambientColor = dockAmbient,
+                        spotColor = dockSpot,
                     ),
                 shape = dockShape,
                 color = dockColors.background,
@@ -1105,9 +1245,10 @@ private fun StackedDeckContainer(
             ) {
                 Column(
                     modifier = Modifier
-                        .liquidGlassSheen(
-                            enabled = settings.islandStyle == IslandStyle.LIQUID_GLASS,
+                        .islandSurfaceFinish(
+                            style = settings.islandStyle,
                             colors = dockColors,
+                            isOpen = true,
                         )
                         .padding(horizontal = 12.dp, vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
