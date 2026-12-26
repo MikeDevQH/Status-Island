@@ -54,6 +54,10 @@ class SettingsRepository(private val context: Context) {
         val SHOW_MEDIA_TITLE_IN_COLLAPSED = booleanPreferencesKey("show_media_title_in_collapsed")
         val SHOW_CHARGING_PULSE = booleanPreferencesKey("show_charging_pulse")
         val SHOW_VOLUME_ON_CHANGE = booleanPreferencesKey("show_volume_on_change")
+        val WEATHER_USE_GPS = booleanPreferencesKey("weather_use_gps")
+        val WEATHER_CITY_QUERY = stringPreferencesKey("weather_city_query")
+        val WEATHER_USE_FAHRENHEIT = booleanPreferencesKey("weather_use_fahrenheit")
+        val WEATHER_CACHED_JSON = stringPreferencesKey("weather_cached_json")
         val ENABLED_FEATURES = stringSetPreferencesKey("enabled_features")
         val EXCLUDED_MEDIA_PACKAGES = stringSetPreferencesKey("excluded_media_packages")
         val EXCLUDED_NOTIFICATION_PACKAGES = stringSetPreferencesKey("excluded_notification_packages")
@@ -128,6 +132,11 @@ class SettingsRepository(private val context: Context) {
                     ?: defaults.showChargingPulse,
                 showVolumeOverlayOnChange = prefs[Keys.SHOW_VOLUME_ON_CHANGE]
                     ?: defaults.showVolumeOverlayOnChange,
+                weatherUseGps = prefs[Keys.WEATHER_USE_GPS] ?: defaults.weatherUseGps,
+                weatherCityQuery = prefs[Keys.WEATHER_CITY_QUERY] ?: defaults.weatherCityQuery,
+                weatherUseFahrenheit = prefs[Keys.WEATHER_USE_FAHRENHEIT]
+                    ?: defaults.weatherUseFahrenheit,
+                weatherCachedJson = prefs[Keys.WEATHER_CACHED_JSON],
                 enabledFeatures = enabledFeatures,
                 excludedMediaPackages = prefs[Keys.EXCLUDED_MEDIA_PACKAGES] ?: emptySet(),
                 excludedNotificationPackages = prefs[Keys.EXCLUDED_NOTIFICATION_PACKAGES] ?: emptySet(),
@@ -279,6 +288,28 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setShowVolumeOverlayOnChange(show: Boolean) {
         context.statusIslandDataStore.edit { it[Keys.SHOW_VOLUME_ON_CHANGE] = show }
+    }
+
+    suspend fun setWeatherUseGps(useGps: Boolean) {
+        context.statusIslandDataStore.edit { it[Keys.WEATHER_USE_GPS] = useGps }
+    }
+
+    suspend fun setWeatherCityQuery(city: String) {
+        context.statusIslandDataStore.edit { it[Keys.WEATHER_CITY_QUERY] = city.trim() }
+    }
+
+    suspend fun setWeatherUseFahrenheit(useFahrenheit: Boolean) {
+        context.statusIslandDataStore.edit { it[Keys.WEATHER_USE_FAHRENHEIT] = useFahrenheit }
+    }
+
+    suspend fun setWeatherCacheJson(json: String?) {
+        context.statusIslandDataStore.edit { prefs ->
+            if (json.isNullOrBlank()) {
+                prefs.remove(Keys.WEATHER_CACHED_JSON)
+            } else {
+                prefs[Keys.WEATHER_CACHED_JSON] = json
+            }
+        }
     }
 
     suspend fun resetDefaults() {

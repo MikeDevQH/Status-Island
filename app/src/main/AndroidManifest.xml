@@ -16,6 +16,10 @@
     <!-- Calls (requested on-demand only when Calls module is enabled) -->
     <uses-permission android:name="android.permission.READ_PHONE_STATE" />
 
+    <!-- Weather (real-time Open-Meteo forecast; location is optional and requested only in GPS mode) -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+
     <!-- Normal install-time permission required by Clock handlers (e.g. Samsung/AOSP) for SHOW_TIMERS / SHOW_ALARMS -->
     <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
 

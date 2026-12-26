@@ -16,6 +16,9 @@ import com.statusisland.app.features.live.LiveNotificationClassifier
 import com.statusisland.app.features.live.MirroredLiveKind
 import com.statusisland.app.features.live.MirroredLivePayload
 import com.statusisland.app.features.media.MediaPayload
+import com.statusisland.app.features.weather.GeocodedLocation
+import com.statusisland.app.features.weather.WeatherCondition
+import com.statusisland.app.features.weather.WeatherPayload
 import com.statusisland.app.island.IslandEvent
 import com.statusisland.app.island.IslandPresentation
 import com.statusisland.app.island.IslandPriority
@@ -33,6 +36,7 @@ enum class PreviewSample(val label: String) {
     BATTERY("Batería"),
     TIMER("Temporizador"),
     VOLUME("Volumen"),
+    WEATHER("Clima"),
 }
 
 class SettingsViewModel(application: Application) : AndroidViewModel(application) {
@@ -51,6 +55,11 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
     val timerState = graph.timerModule.timerState
     val stopwatchState = graph.stopwatchModule.state
     val recorderState = graph.recorderModule.state
+    val weatherState = graph.weatherModule.weatherState
+    val weatherStatusMessage = graph.weatherModule.statusMessage
+    val weatherIsRefreshing = graph.weatherModule.isRefreshing
+    val weatherCitySuggestions = graph.weatherModule.citySuggestions
+    val weatherIsSearchingCities = graph.weatherModule.isSearchingCities
 
     private val _previewSample = MutableStateFlow(PreviewSample.MEDIA)
     val previewSample: StateFlow<PreviewSample> = _previewSample.asStateFlow()
@@ -225,6 +234,30 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
     fun setHideNotificationContent(hide: Boolean) = viewModelScope.launch { repo.setHideNotificationContent(hide) }
     fun setShowChargingPulse(show: Boolean) = viewModelScope.launch { repo.setShowChargingPulse(show) }
     fun setShowVolumeOverlayOnChange(show: Boolean) = viewModelScope.launch { repo.setShowVolumeOverlayOnChange(show) }
+    fun setWeatherUseGps(useGps: Boolean) = viewModelScope.launch { repo.setWeatherUseGps(useGps) }
+    fun setWeatherCityQuery(city: String) = viewModelScope.launch {
+        graph.weatherModule.clearCitySuggestions()
+        repo.setWeatherCityQuery(city)
+        repo.setWeatherUseGps(false)
+        graph.weatherModule.refreshNow(force = true)
+    }
+    fun selectWeatherSuggestion(location: GeocodedLocation) = viewModelScope.launch {
+        repo.setWeatherCityQuery(location.name)
+        repo.setWeatherUseGps(false)
+        graph.weatherModule.fetchForLocation(location)
+    }
+    fun searchWeatherCities(query: String) {
+        graph.weatherModule.updateCityAutocompleteQuery(query)
+    }
+    fun clearWeatherSuggestions() {
+        graph.weatherModule.clearCitySuggestions()
+    }
+    fun setWeatherUseFahrenheit(useFahrenheit: Boolean) = viewModelScope.launch {
+        repo.setWeatherUseFahrenheit(useFahrenheit)
+    }
+    fun refreshWeatherNow() {
+        graph.weatherModule.refreshNow(force = true)
+    }
     fun resetDefaults() = viewModelScope.launch { repo.resetDefaults() }
 
     fun selectPreviewSample(sample: PreviewSample) {
@@ -393,6 +426,28 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
             timestampMs = 1L,
             isOngoing = false,
             payload = volumeState.value,
+        )
+        PreviewSample.WEATHER -> IslandEvent(
+            id = "preview_weather",
+            featureId = FeatureId.WEATHER,
+            priority = IslandPriority.AMBIENT,
+            timestampMs = 1L,
+            isOngoing = true,
+            payload = weatherState.value ?: WeatherPayload(
+                temperatureC = 24.0,
+                apparentTempC = 25.0,
+                tempMaxC = 27.0,
+                tempMinC = 18.0,
+                humidityPercent = 58,
+                windKmh = 12.0,
+                weatherCode = 0,
+                isDay = true,
+                condition = WeatherCondition.CLEAR_DAY,
+                locationName = "Vista previa",
+                latitude = 0.0,
+                longitude = 0.0,
+                fetchedAtMs = System.currentTimeMillis(),
+            ),
         )
     }
 

@@ -50,6 +50,16 @@ class MainActivity : ComponentActivity() {
                 viewModel.refreshPermissionsAndOverlay()
             }
 
+            val locationPermissionLauncher = rememberLauncherForActivityResult(
+                ActivityResultContracts.RequestPermission(),
+            ) { granted ->
+                viewModel.refreshPermissionsAndOverlay()
+                if (granted) {
+                    viewModel.setWeatherUseGps(true)
+                    viewModel.refreshWeatherNow()
+                }
+            }
+
             val settings by viewModel.settings.collectAsStateWithLifecycle()
 
             StatusTheme(accentColor = Color(settings.accentColorArgb)) {
@@ -57,6 +67,9 @@ class MainActivity : ComponentActivity() {
                     viewModel = viewModel,
                     onRequestPhoneState = {
                         phonePermissionLauncher.launch(Manifest.permission.READ_PHONE_STATE)
+                    },
+                    onRequestLocation = {
+                        locationPermissionLauncher.launch(Manifest.permission.ACCESS_COARSE_LOCATION)
                     },
                 )
             }

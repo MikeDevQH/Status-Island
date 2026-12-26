@@ -16,6 +16,7 @@ data class PermissionStatus(
     val canDrawOverlays: Boolean = false,
     val notificationListenerEnabled: Boolean = false,
     val phoneStateGranted: Boolean = false,
+    val locationGranted: Boolean = false,
     val hasCameraFlashHardware: Boolean = false,
 ) {
     val allCoreGranted: Boolean
@@ -41,6 +42,11 @@ class PermissionManager(private val context: Context) {
             Manifest.permission.READ_PHONE_STATE,
         ) == PackageManager.PERMISSION_GRANTED
 
+        val locationGranted = ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.ACCESS_COARSE_LOCATION,
+        ) == PackageManager.PERMISSION_GRANTED
+
         val hasCameraFlash = context.packageManager
             .hasSystemFeature(PackageManager.FEATURE_CAMERA_FLASH)
 
@@ -48,6 +54,7 @@ class PermissionManager(private val context: Context) {
             canDrawOverlays = canDrawOverlays,
             notificationListenerEnabled = notificationListenerEnabled,
             phoneStateGranted = phoneStateGranted,
+            locationGranted = locationGranted,
             hasCameraFlashHardware = hasCameraFlash,
         )
     }

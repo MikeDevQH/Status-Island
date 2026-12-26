@@ -24,6 +24,8 @@ import com.statusisland.app.features.timer.TimerFeatureModule
 import com.statusisland.app.features.timer.TimerFeatureRenderer
 import com.statusisland.app.features.volume.VolumeFeatureModule
 import com.statusisland.app.features.volume.VolumeFeatureRenderer
+import com.statusisland.app.features.weather.WeatherFeatureModule
+import com.statusisland.app.features.weather.WeatherFeatureRenderer
 import com.statusisland.app.island.FeatureRegistry
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -72,6 +74,7 @@ class AppGraph(context: Context) {
     val stopwatchModule = StopwatchFeatureModule(context, applicationScope)
     val recorderModule = RecorderFeatureModule(context, applicationScope)
     val callModule = CallFeatureModule(context, applicationScope)
+    val weatherModule = WeatherFeatureModule(context, applicationScope, settingsState, settingsRepository)
 
     val featureRegistry = FeatureRegistry(
         modules = listOf(
@@ -84,6 +87,7 @@ class AppGraph(context: Context) {
             stopwatchModule,
             recorderModule,
             callModule,
+            weatherModule,
         ),
         renderers = listOf(
             MediaFeatureRenderer(mediaModule),
@@ -95,6 +99,7 @@ class AppGraph(context: Context) {
             StopwatchFeatureRenderer(stopwatchModule),
             RecorderFeatureRenderer(recorderModule),
             CallFeatureRenderer(callModule),
+            WeatherFeatureRenderer(weatherModule),
         ),
     )
 

@@ -79,6 +79,7 @@ import com.statusisland.app.events.IslandUiState
 import com.statusisland.app.features.battery.BatteryPayload
 import com.statusisland.app.features.media.MediaPayload
 import com.statusisland.app.features.notifications.NotificationPayload
+import com.statusisland.app.features.weather.WeatherPayload
 import com.statusisland.app.island.FeatureRegistry
 import com.statusisland.app.island.IslandEvent
 import com.statusisland.app.island.IslandPresentation
@@ -108,6 +109,10 @@ private fun perAppAccentFor(event: IslandEvent): Color = when (event.featureId) 
     FeatureId.NOTIFICATIONS -> {
         val payload = event.payload as? NotificationPayload
         payload?.appAccentArgb?.let { Color(it) } ?: Color(0xFF60A5FA)
+    }
+    FeatureId.WEATHER -> {
+        val payload = event.payload as? WeatherPayload
+        payload?.condition?.accentArgb?.let { Color(it) } ?: Color(0xFFFBBF24)
     }
 }
 
@@ -304,6 +309,7 @@ fun StatusIslandContainer(
     val mediaPayload = primaryEvent?.payload as? MediaPayload
     val notifPayload = primaryEvent?.payload as? NotificationPayload
     val batteryPayload = primaryEvent?.payload as? BatteryPayload
+    val weatherPayload = primaryEvent?.payload as? WeatherPayload
     val islandColors = remember(
         primaryEvent?.id,
         primaryEvent?.featureId,
@@ -313,6 +319,7 @@ fun StatusIslandContainer(
         notifPayload?.appAccentArgb,
         batteryPayload?.isCharging,
         batteryPayload?.percentage,
+        weatherPayload?.condition,
         settings.backgroundColorArgb,
         settings.accentColorArgb,
         settings.dynamicColorMode,

@@ -2,8 +2,13 @@ package com.statusisland.app.settings
 
 import android.app.Activity
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -22,10 +27,14 @@ import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.relocation.BringIntoViewRequester
+import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -39,17 +48,21 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.FlashlightOn
 import androidx.compose.material.icons.rounded.Layers
+import androidx.compose.material.icons.rounded.LocationOn
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.TouchApp
 import androidx.compose.material.icons.rounded.WarningAmber
+import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
@@ -59,6 +72,7 @@ import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
@@ -76,11 +90,13 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -89,6 +105,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -101,6 +118,12 @@ import com.statusisland.app.core.permissions.PermissionStatus
 import com.statusisland.app.core.ui.theme.CuratedThemePresets
 import com.statusisland.app.core.ui.theme.buildIslandColors
 import com.statusisland.app.core.ui.theme.contrastRatio
+import com.statusisland.app.features.weather.GeocodedLocation
+import com.statusisland.app.features.weather.WeatherPayload
+import com.statusisland.app.features.weather.weatherConditionDescription
+import com.statusisland.app.features.weather.weatherIconFor
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 private enum class SettingsTab(val label: String, val icon: ImageVector) {
@@ -115,6 +138,7 @@ private enum class SettingsTab(val label: String, val icon: ImageVector) {
 fun StatusSettingsScreen(
     viewModel: SettingsViewModel,
     onRequestPhoneState: () -> Unit,
+    onRequestLocation: () -> Unit,
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current.density
@@ -129,6 +153,12 @@ fun StatusSettingsScreen(
     val timerState by viewModel.timerState.collectAsStateWithLifecycle()
     val stopwatchState by viewModel.stopwatchState.collectAsStateWithLifecycle()
     val recorderState by viewModel.recorderState.collectAsStateWithLifecycle()
+    val weatherState by viewModel.weatherState.collectAsStateWithLifecycle()
+    val weatherStatusMsg by viewModel.weatherStatusMessage.collectAsStateWithLifecycle()
+    val weatherRefreshing by viewModel.weatherIsRefreshing.collectAsStateWithLifecycle()
+    val weatherSuggestions by viewModel.weatherCitySuggestions.collectAsStateWithLifecycle()
+    val weatherSearchingCities by viewModel.weatherIsSearchingCities.collectAsStateWithLifecycle()
+    val listState = rememberLazyListState()
 
     var currentTab by rememberSaveable { mutableStateOf(SettingsTab.HOME) }
     var showMediaFilterDialog by rememberSaveable { mutableStateOf(false) }
@@ -460,9 +490,11 @@ fun StatusSettingsScreen(
         },
     ) { innerPadding ->
         LazyColumn(
+            state = listState,
             modifier = Modifier
                 .fillMaxSize()
-                .consumeWindowInsets(innerPadding),
+                .consumeWindowInsets(innerPadding)
+                .imePadding(),
             contentPadding = PaddingValues(
                 start = 16.dp,
                 end = 16.dp,
@@ -510,6 +542,7 @@ fun StatusSettingsScreen(
                         PermissionsSectionCard(
                             perms = perms,
                             showPhoneState = settings.isFeatureEnabled(FeatureId.CALLS),
+                            showLocation = settings.isFeatureEnabled(FeatureId.WEATHER) && settings.weatherUseGps,
                             onGrantOverlay = {
                                 context.startActivity(viewModel.graph.permissionManager.overlaySettingsIntent())
                             },
@@ -517,6 +550,7 @@ fun StatusSettingsScreen(
                                 context.startActivity(viewModel.graph.permissionManager.notificationListenerSettingsIntent())
                             },
                             onRequestPhoneState = onRequestPhoneState,
+                            onRequestLocation = onRequestLocation,
                         )
                     }
 
@@ -775,88 +809,146 @@ fun StatusSettingsScreen(
 
                 SettingsTab.MODULES -> {
                     item(key = "modules_list", contentType = "card") {
+                        val mediaBlocked = settings.excludedMediaPackages.size
+                        val notifBlocked = settings.excludedNotificationPackages.size
                         SectionCard(title = "Funciones activas") {
                             FeatureId.entries.forEachIndexed { index, feature ->
                                 if (index > 0) {
                                     HorizontalDivider(color = Color.White.copy(alpha = 0.05f))
                                 }
-                                SwitchSettingRow(
-                                    title = feature.title,
-                                    subtitle = feature.subtitle,
-                                    checked = settings.isFeatureEnabled(feature),
-                                    onCheckedChange = { enabled ->
-                                        viewModel.setFeatureEnabled(feature, enabled)
-                                        if (enabled && feature == FeatureId.CALLS && !perms.phoneStateGranted) {
-                                            onRequestPhoneState()
-                                        }
-                                    },
-                                )
-                            }
-                        }
-                    }
+                                val isEnabled = settings.isFeatureEnabled(feature)
+                                Column(modifier = Modifier.fillMaxWidth()) {
+                                    SwitchSettingRow(
+                                        title = feature.title,
+                                        subtitle = feature.subtitle,
+                                        checked = isEnabled,
+                                        onCheckedChange = { enabled ->
+                                            viewModel.setFeatureEnabled(feature, enabled)
+                                            if (enabled && feature == FeatureId.CALLS && !perms.phoneStateGranted) {
+                                                onRequestPhoneState()
+                                            }
+                                        },
+                                    )
 
-                    item(key = "module_configs", contentType = "card") {
-                        val notifEnabled = settings.isFeatureEnabled(FeatureId.NOTIFICATIONS)
-                        val mediaBlocked = settings.excludedMediaPackages.size
-                        val notifBlocked = settings.excludedNotificationPackages.size
-                        SectionCard(title = "Filtros y comportamiento") {
-                            ActionSettingRow(
-                                icon = Icons.Rounded.Apps,
-                                title = "Apps de multimedia",
-                                subtitle = if (mediaBlocked == 0) {
-                                    "Todas las aplicaciones permitidas"
-                                } else {
-                                    "$mediaBlocked app(s) ocultadas"
-                                },
-                                onClick = {
-                                    viewModel.ensureAppsLoaded()
-                                    showMediaFilterDialog = true
-                                },
-                            )
-                            HorizontalDivider(color = Color.White.copy(alpha = 0.05f))
-                            SwitchSettingRow(
-                                title = "Mostrar título en píldora",
-                                subtitle = "Enseña el nombre de lo que se reproduce cuando la isla está contraída",
-                                checked = settings.showMediaTitleInCollapsed,
-                                onCheckedChange = viewModel::setShowMediaTitleInCollapsed,
-                            )
-                            if (notifEnabled) {
-                                HorizontalDivider(color = Color.White.copy(alpha = 0.05f))
-                                ActionSettingRow(
-                                    icon = Icons.Rounded.Apps,
-                                    title = "Apps de notificaciones",
-                                    subtitle = if (notifBlocked == 0) {
-                                        "Todas las aplicaciones permitidas"
-                                    } else {
-                                        "$notifBlocked app(s) ocultadas"
-                                    },
-                                    onClick = {
-                                        viewModel.ensureAppsLoaded()
-                                        showNotifFilterDialog = true
-                                    },
-                                )
-                                HorizontalDivider(color = Color.White.copy(alpha = 0.05f))
-                                SwitchSettingRow(
-                                    title = "Ocultar texto de notificaciones",
-                                    subtitle = "Solo muestra el nombre de la aplicación remitente",
-                                    checked = settings.hideNotificationContent,
-                                    onCheckedChange = viewModel::setHideNotificationContent,
-                                )
+                                    val hasInlineOptions = feature == FeatureId.WEATHER ||
+                                        feature == FeatureId.MEDIA ||
+                                        feature == FeatureId.NOTIFICATIONS ||
+                                        feature == FeatureId.BATTERY ||
+                                        feature == FeatureId.VOLUME
+
+                                    if (hasInlineOptions) {
+                                        AnimatedVisibility(
+                                            visible = isEnabled,
+                                            enter = expandVertically(tween(200)) + fadeIn(tween(180)),
+                                            exit = shrinkVertically(tween(160)) + fadeOut(tween(120)),
+                                        ) {
+                                            Column(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(top = 6.dp, bottom = 4.dp)
+                                                    .clip(RoundedCornerShape(16.dp))
+                                                    .background(Color.White.copy(alpha = 0.035f))
+                                                    .border(
+                                                        width = 0.75.dp,
+                                                        color = Color.White.copy(alpha = 0.06f),
+                                                        shape = RoundedCornerShape(16.dp),
+                                                    )
+                                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                                            ) {
+                                                when (feature) {
+                                                    FeatureId.WEATHER -> WeatherInlineOptions(
+                                                        settings = settings,
+                                                        weather = weatherState,
+                                                        statusMessage = weatherStatusMsg,
+                                                        isRefreshing = weatherRefreshing,
+                                                        suggestions = weatherSuggestions,
+                                                        isSearchingCities = weatherSearchingCities,
+                                                        locationGranted = perms.locationGranted,
+                                                        onToggleGps = { enableGps ->
+                                                            if (enableGps && !perms.locationGranted) {
+                                                                onRequestLocation()
+                                                            } else {
+                                                                viewModel.setWeatherUseGps(enableGps)
+                                                                if (enableGps) viewModel.refreshWeatherNow()
+                                                            }
+                                                        },
+                                                        onQueryChange = viewModel::searchWeatherCities,
+                                                        onSelectSuggestion = viewModel::selectWeatherSuggestion,
+                                                        onClearSuggestions = viewModel::clearWeatherSuggestions,
+                                                        onSaveCity = viewModel::setWeatherCityQuery,
+                                                        onSelectFahrenheit = viewModel::setWeatherUseFahrenheit,
+                                                        onRefresh = viewModel::refreshWeatherNow,
+                                                        onRequestLocation = onRequestLocation,
+                                                    )
+
+                                                    FeatureId.MEDIA -> {
+                                                        ActionSettingRow(
+                                                            icon = Icons.Rounded.Apps,
+                                                            title = "Apps de multimedia",
+                                                            subtitle = if (mediaBlocked == 0) {
+                                                                "Todas las aplicaciones permitidas"
+                                                            } else {
+                                                                "$mediaBlocked app(s) ocultadas"
+                                                            },
+                                                            onClick = {
+                                                                viewModel.ensureAppsLoaded()
+                                                                showMediaFilterDialog = true
+                                                            },
+                                                        )
+                                                        HorizontalDivider(color = Color.White.copy(alpha = 0.05f))
+                                                        SwitchSettingRow(
+                                                            title = "Mostrar título en píldora",
+                                                            subtitle = "Enseña el nombre de lo que se reproduce cuando está contraída",
+                                                            checked = settings.showMediaTitleInCollapsed,
+                                                            onCheckedChange = viewModel::setShowMediaTitleInCollapsed,
+                                                        )
+                                                    }
+
+                                                    FeatureId.NOTIFICATIONS -> {
+                                                        ActionSettingRow(
+                                                            icon = Icons.Rounded.Apps,
+                                                            title = "Apps de notificaciones",
+                                                            subtitle = if (notifBlocked == 0) {
+                                                                "Todas las aplicaciones permitidas"
+                                                            } else {
+                                                                "$notifBlocked app(s) ocultadas"
+                                                            },
+                                                            onClick = {
+                                                                viewModel.ensureAppsLoaded()
+                                                                showNotifFilterDialog = true
+                                                            },
+                                                        )
+                                                        HorizontalDivider(color = Color.White.copy(alpha = 0.05f))
+                                                        SwitchSettingRow(
+                                                            title = "Ocultar texto de notificaciones",
+                                                            subtitle = "Solo muestra el nombre de la aplicación remitente",
+                                                            checked = settings.hideNotificationContent,
+                                                            onCheckedChange = viewModel::setHideNotificationContent,
+                                                        )
+                                                    }
+
+                                                    FeatureId.BATTERY -> SwitchSettingRow(
+                                                        title = "Mantener visible al cargar",
+                                                        subtitle = "Activada: fija hasta desconectar o cerrar con X. Desactivada: solo unos segundos.",
+                                                        checked = settings.showChargingPulse,
+                                                        onCheckedChange = viewModel::setShowChargingPulse,
+                                                    )
+
+                                                    FeatureId.VOLUME -> SwitchSettingRow(
+                                                        title = "Isla al cambiar volumen",
+                                                        subtitle = "Control rápido multimedia al usar botones físicos",
+                                                        checked = settings.showVolumeOverlayOnChange,
+                                                        onCheckedChange = viewModel::setShowVolumeOverlayOnChange,
+                                                    )
+
+                                                    else -> Unit
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
                             }
-                            HorizontalDivider(color = Color.White.copy(alpha = 0.05f))
-                            SwitchSettingRow(
-                                title = "Mantener visible al cargar",
-                                subtitle = "Activada: fija hasta desconectar o cerrar con X. Desactivada: solo unos segundos al conectar.",
-                                checked = settings.showChargingPulse,
-                                onCheckedChange = viewModel::setShowChargingPulse,
-                            )
-                            HorizontalDivider(color = Color.White.copy(alpha = 0.05f))
-                            SwitchSettingRow(
-                                title = "Isla al cambiar volumen",
-                                subtitle = "Control rápido multimedia al usar botones físicos",
-                                checked = settings.showVolumeOverlayOnChange,
-                                onCheckedChange = viewModel::setShowVolumeOverlayOnChange,
-                            )
                         }
                     }
                 }
@@ -1104,12 +1196,355 @@ private fun BentoTile(
 }
 
 @Composable
+private fun WeatherInlineOptions(
+    settings: IslandSettings,
+    weather: WeatherPayload?,
+    statusMessage: String?,
+    isRefreshing: Boolean,
+    suggestions: List<GeocodedLocation>,
+    isSearchingCities: Boolean,
+    locationGranted: Boolean,
+    onToggleGps: (Boolean) -> Unit,
+    onQueryChange: (String) -> Unit,
+    onSelectSuggestion: (GeocodedLocation) -> Unit,
+    onClearSuggestions: () -> Unit,
+    onSaveCity: (String) -> Unit,
+    onSelectFahrenheit: (Boolean) -> Unit,
+    onRefresh: () -> Unit,
+    onRequestLocation: () -> Unit,
+) {
+    val focusManager = LocalFocusManager.current
+    val coroutineScope = rememberCoroutineScope()
+    val bringIntoViewRequester = remember { BringIntoViewRequester() }
+    var cityInput by rememberSaveable(settings.weatherCityQuery) {
+        mutableStateOf(settings.weatherCityQuery)
+    }
+    var isInputFocused by remember { mutableStateOf(false) }
+
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        if (weather != null) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Color.White.copy(alpha = 0.05f))
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(CircleShape)
+                        .background(Color(weather.condition.accentArgb).copy(alpha = 0.18f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = weatherIconFor(weather.condition),
+                        contentDescription = weather.condition.labelEs,
+                        tint = Color(weather.condition.accentArgb),
+                        modifier = Modifier.size(19.dp),
+                    )
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "${weather.formatTempWithUnit(settings.weatherUseFahrenheit)} · ${weather.locationName}",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        text = weatherConditionDescription(weather.weatherCode, weather.isDay),
+                        fontSize = 11.sp,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                TextButton(
+                    onClick = onRefresh,
+                    enabled = !isRefreshing,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Refresh,
+                        contentDescription = "Actualizar clima",
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+            }
+        } else {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Color.White.copy(alpha = 0.04f))
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.WbSunny,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(17.dp),
+                )
+                Text(
+                    text = if (isRefreshing) {
+                        "Consultando clima real…"
+                    } else {
+                        statusMessage ?: "Escribe tu ciudad o activa ubicación GPS para ver el clima real."
+                    },
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+
+        if (statusMessage != null && weather != null) {
+            Text(
+                text = statusMessage,
+                fontSize = 11.sp,
+                color = Color(0xFFF59E0B),
+            )
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Unidad de temperatura",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                )
+                Text(
+                    text = "Toca para elegir cómo se muestra",
+                    fontSize = 11.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Spacer(modifier = Modifier.width(8.dp))
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Color.White.copy(alpha = 0.06f))
+                    .padding(3.dp),
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                TemperatureUnitChip(
+                    label = "°C",
+                    selected = !settings.weatherUseFahrenheit,
+                    onClick = { onSelectFahrenheit(false) },
+                )
+                TemperatureUnitChip(
+                    label = "°F",
+                    selected = settings.weatherUseFahrenheit,
+                    onClick = { onSelectFahrenheit(true) },
+                )
+            }
+        }
+
+        HorizontalDivider(color = Color.White.copy(alpha = 0.05f))
+
+        SwitchSettingRow(
+            title = "Usar ubicación aproximada (GPS)",
+            subtitle = "Detecta tu ciudad automáticamente sin escribirla",
+            checked = settings.weatherUseGps,
+            onCheckedChange = onToggleGps,
+        )
+
+        if (settings.weatherUseGps && !locationGranted) {
+            OutlinedButton(
+                onClick = onRequestLocation,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Icon(Icons.Rounded.LocationOn, contentDescription = null, modifier = Modifier.size(16.dp))
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("Permitir ubicación aproximada", fontSize = 12.sp)
+            }
+        }
+
+        if (!settings.weatherUseGps) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .bringIntoViewRequester(bringIntoViewRequester),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                OutlinedTextField(
+                    value = cityInput,
+                    onValueChange = { next ->
+                        cityInput = next
+                        onQueryChange(next)
+                    },
+                    label = { Text("Ciudad (ej. Madrid, Bogotá, Miami)") },
+                    singleLine = true,
+                    trailingIcon = {
+                        if (isSearchingCities) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(16.dp),
+                                strokeWidth = 2.dp,
+                            )
+                        }
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .onFocusChanged { state ->
+                            isInputFocused = state.isFocused
+                            if (state.isFocused) {
+                                coroutineScope.launch {
+                                    delay(220L)
+                                    bringIntoViewRequester.bringIntoView()
+                                }
+                            }
+                        },
+                )
+
+                val showSuggestionsBox = isInputFocused &&
+                    cityInput.trim().length >= 2 &&
+                    (suggestions.isNotEmpty() || isSearchingCities)
+
+                LaunchedEffect(suggestions.size, showSuggestionsBox) {
+                    if (showSuggestionsBox) {
+                        delay(80L)
+                        bringIntoViewRequester.bringIntoView()
+                    }
+                }
+
+                AnimatedVisibility(visible = showSuggestionsBox) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(MaterialTheme.colorScheme.surface)
+                            .border(
+                                width = 0.75.dp,
+                                color = Color.White.copy(alpha = 0.12f),
+                                shape = RoundedCornerShape(14.dp),
+                            ),
+                    ) {
+                        if (isSearchingCities && suggestions.isEmpty()) {
+                            Text(
+                                text = "Buscando ciudades…",
+                                fontSize = 12.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
+                            )
+                        } else {
+                            suggestions.forEachIndexed { idx, loc ->
+                                if (idx > 0) {
+                                    HorizontalDivider(color = Color.White.copy(alpha = 0.06f))
+                                }
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable {
+                                            cityInput = loc.name
+                                            onSelectSuggestion(loc)
+                                            focusManager.clearFocus()
+                                        }
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.LocationOn,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = loc.name,
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                        )
+                                        if (loc.region.isNotBlank()) {
+                                            Text(
+                                                text = loc.region,
+                                                fontSize = 11.sp,
+                                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Button(
+                        onClick = {
+                            onClearSuggestions()
+                            onSaveCity(cityInput)
+                            focusManager.clearFocus()
+                        },
+                        enabled = cityInput.trim().length >= 2 && !isRefreshing,
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(if (isRefreshing) "Buscando…" else "Guardar ciudad", fontSize = 12.sp)
+                    }
+                    OutlinedButton(
+                        onClick = onRefresh,
+                        enabled = !isRefreshing && settings.weatherCityQuery.isNotBlank(),
+                    ) {
+                        Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                    }
+                }
+            }
+        }
+
+        Text(
+            text = "Datos reales de Open-Meteo · actualización automática cada 30 min.",
+            fontSize = 10.sp,
+            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.72f),
+        )
+    }
+}
+
+@Composable
+private fun TemperatureUnitChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    val primary = MaterialTheme.colorScheme.primary
+    val onPrimary = MaterialTheme.colorScheme.onPrimary
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(9.dp))
+            .background(if (selected) primary else Color.Transparent)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 7.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label,
+            fontSize = 12.sp,
+            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+            color = if (selected) onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
 private fun PermissionsSectionCard(
     perms: PermissionStatus,
     showPhoneState: Boolean,
+    showLocation: Boolean,
     onGrantOverlay: () -> Unit,
     onGrantNotifListener: () -> Unit,
     onRequestPhoneState: () -> Unit,
+    onRequestLocation: () -> Unit,
 ) {
     SectionCard(title = "Permisos") {
         PermissionRow(
@@ -1135,6 +1570,16 @@ private fun PermissionsSectionCard(
                 granted = perms.phoneStateGranted,
                 actionLabel = "Permitir",
                 onAction = onRequestPhoneState,
+            )
+        }
+        if (showLocation) {
+            HorizontalDivider(color = Color.White.copy(alpha = 0.05f))
+            PermissionRow(
+                title = "Ubicación aproximada",
+                reason = "Opcional: actualiza el clima automáticamente según tu zona.",
+                granted = perms.locationGranted,
+                actionLabel = "Permitir",
+                onAction = onRequestLocation,
             )
         }
     }

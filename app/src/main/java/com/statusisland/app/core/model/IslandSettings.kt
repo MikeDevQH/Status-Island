@@ -13,6 +13,7 @@ enum class FeatureId(
     STOPWATCH("Cronómetro", "Refleja el cronómetro activo del reloj del móvil y sus botones"),
     RECORDER("Grabadora", "Refleja la grabadora de voz activa del móvil, tiempo y botones"),
     CALLS("Llamadas", "Estado de llamadas permitido por el sistema y acciones rápidas"),
+    WEATHER("Clima", "Temperatura e icono del tiempo real de forma continua en la isla"),
 }
 
 enum class IslandStyle(val label: String, val description: String) {
@@ -56,6 +57,10 @@ data class IslandSettings(
     val showMediaTitleInCollapsed: Boolean = true,
     val showChargingPulse: Boolean = true,
     val showVolumeOverlayOnChange: Boolean = true,
+    val weatherUseGps: Boolean = false,
+    val weatherCityQuery: String = "",
+    val weatherUseFahrenheit: Boolean = false,
+    val weatherCachedJson: String? = null,
     val enabledFeatures: Set<FeatureId> = FeatureId.entries
         .filterNot { it == FeatureId.NOTIFICATIONS }
         .toSet(),
