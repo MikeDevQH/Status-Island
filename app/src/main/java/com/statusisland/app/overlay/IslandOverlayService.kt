@@ -48,8 +48,11 @@ import com.statusisland.app.app.StatusIslandApplication
 import com.statusisland.app.core.model.FeatureId
 import com.statusisland.app.core.model.IslandSettings
 import com.statusisland.app.core.ui.theme.StatusTheme
+import com.statusisland.app.events.IslandUiState
 import com.statusisland.app.features.live.LiveNotificationClassifier
 import com.statusisland.app.island.IslandPresentation
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
@@ -75,6 +78,9 @@ class IslandOverlayService : LifecycleService(), SavedStateRegistryOwner, ViewMo
     private var openParams: WindowManager.LayoutParams? = null
     private var currentSettings: IslandSettings = IslandSettings()
     private val isLandscapeFlow = MutableStateFlow(false)
+    private val openTargetVisibleFlow = MutableStateFlow(false)
+    private val lastOpenUiStateFlow = MutableStateFlow<IslandUiState?>(null)
+    private var closeSafetyJob: Job? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -129,6 +135,10 @@ class IslandOverlayService : LifecycleService(), SavedStateRegistryOwner, ViewMo
                     updateWindowPosition(collapsedView, collapsedParams, isCollapsedAdded, settings, fixedWidthPx = null)
 
                     if (shouldShowOpen) {
+                        closeSafetyJob?.cancel()
+                        closeSafetyJob = null
+                        lastOpenUiStateFlow.value = uiState
+                        openTargetVisibleFlow.value = true
                         if (openView == null || !isOpenAdded) {
                             attachOpenView(graph)
                         }
@@ -140,6 +150,17 @@ class IslandOverlayService : LifecycleService(), SavedStateRegistryOwner, ViewMo
                             settings,
                             fixedWidthPx = openWindowWidthPx(),
                         )
+                    } else if (isOpenAdded && lastOpenUiStateFlow.value != null) {
+                        // Animate collapse smoothly before detaching openView
+                        if (openTargetVisibleFlow.value) {
+                            openTargetVisibleFlow.value = false
+                            closeSafetyJob?.cancel()
+                            val timeoutMs = settings.effectiveCollapseDurationMs.toLong() + 200L
+                            closeSafetyJob = lifecycleScope.launch {
+                                delay(timeoutMs)
+                                finalizeOpenClose()
+                            }
+                        }
                     } else {
                         detachOpenView()
                     }
@@ -247,8 +268,16 @@ class IslandOverlayService : LifecycleService(), SavedStateRegistryOwner, ViewMo
         renderSlot: IslandRenderSlot,
     ) {
         val settings by graph.effectiveSettings.collectAsStateWithLifecycle()
-        val uiState by graph.eventManager.uiState.collectAsStateWithLifecycle()
+        val liveUiState by graph.eventManager.uiState.collectAsStateWithLifecycle()
+        val openTargetVisible by openTargetVisibleFlow.collectAsStateWithLifecycle()
+        val lastOpenUiState by lastOpenUiStateFlow.collectAsStateWithLifecycle()
         val flashState by graph.flashlightModule.state.collectAsStateWithLifecycle()
+        val isOpenSlot = renderSlot == IslandRenderSlot.OPEN_ONLY
+        val uiState = if (isOpenSlot && !openTargetVisible && lastOpenUiState != null) {
+            lastOpenUiState!!
+        } else {
+            liveUiState
+        }
 
         val quickActions = remember(flashState.isOn) {
             listOf(
@@ -303,9 +332,8 @@ class IslandOverlayService : LifecycleService(), SavedStateRegistryOwner, ViewMo
             )
         }
 
-        val isOpenSlot = renderSlot == IslandRenderSlot.OPEN_ONLY
         val shouldRender = !uiState.isHiddenByUser && if (isOpenSlot) {
-            uiState.presentation != IslandPresentation.COLLAPSED &&
+            (uiState.presentation != IslandPresentation.COLLAPSED || lastOpenUiState != null) &&
                 (uiState.hasActiveEvent || uiState.presentation == IslandPresentation.STACKED)
         } else {
             uiState.hasActiveEvent || settings.showWhenIdle || uiState.presentation == IslandPresentation.STACKED
@@ -343,6 +371,12 @@ class IslandOverlayService : LifecycleService(), SavedStateRegistryOwner, ViewMo
                     registry = graph.featureRegistry,
                     quickActions = quickActions,
                     renderSlot = renderSlot,
+                    isOpenTargetVisible = if (isOpenSlot) openTargetVisible else true,
+                    onCloseAnimationFinished = if (isOpenSlot) {
+                        { finalizeOpenClose() }
+                    } else {
+                        null
+                    },
                     onToggleExpand = { graph.eventManager.toggleExpanded() },
                     onOpenStack = { graph.eventManager.openStack() },
                     onCollapse = { graph.eventManager.collapse() },
@@ -459,7 +493,20 @@ class IslandOverlayService : LifecycleService(), SavedStateRegistryOwner, ViewMo
         isCollapsedAdded = false
     }
 
+    private fun finalizeOpenClose() {
+        closeSafetyJob?.cancel()
+        closeSafetyJob = null
+        openTargetVisibleFlow.value = false
+        lastOpenUiStateFlow.value = null
+        detachOpenView()
+        if (collapsedView != null && isCollapsedAdded) {
+            collapsedView?.visibility = View.VISIBLE
+        }
+    }
+
     private fun detachOpenView() {
+        closeSafetyJob?.cancel()
+        closeSafetyJob = null
         val view = openView ?: return
         if (isOpenAdded) {
             runCatching {
@@ -469,6 +516,8 @@ class IslandOverlayService : LifecycleService(), SavedStateRegistryOwner, ViewMo
         openView = null
         openParams = null
         isOpenAdded = false
+        openTargetVisibleFlow.value = false
+        lastOpenUiStateFlow.value = null
     }
 
     private fun detachAllViews() {

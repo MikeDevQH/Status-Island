@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import com.statusisland.app.app.StatusIslandApplication
 import com.statusisland.app.core.model.DynamicColorMode
 import com.statusisland.app.core.model.FeatureId
+import com.statusisland.app.core.model.IslandExpansionStyle
 import com.statusisland.app.core.model.IslandSettings
 import com.statusisland.app.core.model.IslandStyle
 import com.statusisland.app.core.permissions.PermissionStatus
@@ -132,6 +133,9 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
         )
         repo.applyMotion(
             eventDisplayDurationMs = draft.eventDisplayDurationMs,
+            expansionStyle = draft.expansionStyle,
+            animationDurationMs = draft.animationDurationMs,
+            animationSpeed = draft.animationSpeed,
             autoCollapseEnabled = draft.autoCollapseEnabled,
             autoCollapseDelayMs = draft.autoCollapseDelayMs,
             tapOutsideToCollapse = draft.tapOutsideToCollapse,
@@ -173,8 +177,53 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
         graph.liveDraftOverride.value = null
     }
 
+    fun applyExpansionAnimation(
+        expansionStyle: IslandExpansionStyle,
+        animationDurationMs: Int,
+        animationSpeed: Float,
+    ) = viewModelScope.launch {
+        repo.applyExpansionAnimation(
+            expansionStyle = expansionStyle,
+            animationDurationMs = animationDurationMs,
+            animationSpeed = animationSpeed,
+        )
+    }
+
+    fun applyGestures(
+        swipeDownQuickAccessEnabled: Boolean,
+        swipeUpToHideEnabled: Boolean,
+        swipeSidesToSwitchEnabled: Boolean,
+    ) = viewModelScope.launch {
+        repo.applyGestures(
+            swipeDownQuickAccessEnabled = swipeDownQuickAccessEnabled,
+            swipeUpToHideEnabled = swipeUpToHideEnabled,
+            swipeSidesToSwitchEnabled = swipeSidesToSwitchEnabled,
+        )
+    }
+
+    fun applyBehavior(
+        eventDisplayDurationMs: Long,
+        autoCollapseEnabled: Boolean,
+        autoCollapseDelayMs: Long,
+        tapOutsideToCollapse: Boolean,
+        hideInLandscape: Boolean,
+        showWhenIdle: Boolean,
+    ) = viewModelScope.launch {
+        repo.applyBehavior(
+            eventDisplayDurationMs = eventDisplayDurationMs,
+            autoCollapseEnabled = autoCollapseEnabled,
+            autoCollapseDelayMs = autoCollapseDelayMs,
+            tapOutsideToCollapse = tapOutsideToCollapse,
+            hideInLandscape = hideInLandscape,
+            showWhenIdle = showWhenIdle,
+        )
+    }
+
     fun applyMotion(
         eventDisplayDurationMs: Long,
+        expansionStyle: IslandExpansionStyle,
+        animationDurationMs: Int,
+        animationSpeed: Float,
         autoCollapseEnabled: Boolean,
         autoCollapseDelayMs: Long,
         tapOutsideToCollapse: Boolean,
@@ -186,6 +235,9 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
     ) = viewModelScope.launch {
         repo.applyMotion(
             eventDisplayDurationMs = eventDisplayDurationMs,
+            expansionStyle = expansionStyle,
+            animationDurationMs = animationDurationMs,
+            animationSpeed = animationSpeed,
             autoCollapseEnabled = autoCollapseEnabled,
             autoCollapseDelayMs = autoCollapseDelayMs,
             tapOutsideToCollapse = tapOutsideToCollapse,

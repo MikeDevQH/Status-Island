@@ -28,6 +28,21 @@ enum class DynamicColorMode(val label: String, val description: String) {
     PER_APP("Color de cada app", "Cover de la canción en música, rojo grabadora, verde carga, morado reloj"),
 }
 
+enum class IslandExpansionStyle(val label: String, val description: String) {
+    GROW(
+        "Crecer y contraer",
+        "Crece suavemente desde la píldora hacia abajo y vuelve a achicarse igual",
+    ),
+    DROP_ELASTIC(
+        "Despliegue elástico",
+        "Desciende con fluidez desde arriba con un rebote mínimo y natural",
+    ),
+    BLOOM_FADE(
+        "Floración suave",
+        "Zoom delicado con fundido progresivo, limpio y sin rebote",
+    ),
+}
+
 data class IslandSettings(
     val isIslandEnabled: Boolean = false,
     val startOnBoot: Boolean = true,
@@ -42,6 +57,9 @@ data class IslandSettings(
     val transparency: Float = 0.94f,
     val iconSizeDp: Float = 17f,
     val eventDisplayDurationMs: Long = 4500L,
+    val expansionStyle: IslandExpansionStyle = IslandExpansionStyle.GROW,
+    val animationDurationMs: Int = 300,
+    val animationSpeed: Float = 1.0f,
     val autoCollapseEnabled: Boolean = true,
     val autoCollapseDelayMs: Long = 6500L,
     val tapOutsideToCollapse: Boolean = true,
@@ -70,4 +88,14 @@ data class IslandSettings(
     fun isFeatureEnabled(featureId: FeatureId): Boolean = featureId in enabledFeatures
     fun isMediaAppAllowed(packageName: String): Boolean = packageName !in excludedMediaPackages
     fun isNotificationAppAllowed(packageName: String): Boolean = packageName !in excludedNotificationPackages
+
+    val effectiveExpandDurationMs: Int
+        get() = (animationDurationMs.coerceIn(150, 650) / animationSpeed.coerceIn(0.5f, 2.0f))
+            .toInt()
+            .coerceIn(90, 950)
+
+    val effectiveCollapseDurationMs: Int
+        get() = (effectiveExpandDurationMs * 0.80f)
+            .toInt()
+            .coerceIn(75, 760)
 }

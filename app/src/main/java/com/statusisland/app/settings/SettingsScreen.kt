@@ -112,6 +112,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.statusisland.app.core.model.DynamicColorMode
 import com.statusisland.app.core.model.FeatureId
+import com.statusisland.app.core.model.IslandExpansionStyle
 import com.statusisland.app.core.model.IslandSettings
 import com.statusisland.app.core.model.IslandStyle
 import com.statusisland.app.core.permissions.PermissionStatus
@@ -180,6 +181,9 @@ fun StatusSettingsScreen(
 
     // Draft state for Motion & Behavior (persisted on Aceptar)
     var draftEventDurationMs by remember(settings.eventDisplayDurationMs) { mutableLongStateOf(settings.eventDisplayDurationMs) }
+    var draftExpansionStyle by remember(settings.expansionStyle) { mutableStateOf(settings.expansionStyle) }
+    var draftAnimDurationMs by remember(settings.animationDurationMs) { mutableIntStateOf(settings.animationDurationMs) }
+    var draftAnimSpeed by remember(settings.animationSpeed) { mutableFloatStateOf(settings.animationSpeed) }
     var draftAutoCollapse by remember(settings.autoCollapseEnabled) { mutableStateOf(settings.autoCollapseEnabled) }
     var draftAutoCollapseDelayMs by remember(settings.autoCollapseDelayMs) { mutableLongStateOf(settings.autoCollapseDelayMs) }
     var draftTapOutside by remember(settings.tapOutsideToCollapse) { mutableStateOf(settings.tapOutsideToCollapse) }
@@ -208,6 +212,9 @@ fun StatusSettingsScreen(
         cornerRadiusDp = draftCornerDp,
         iconSizeDp = draftIconDp,
         eventDisplayDurationMs = draftEventDurationMs,
+        expansionStyle = draftExpansionStyle,
+        animationDurationMs = draftAnimDurationMs,
+        animationSpeed = draftAnimSpeed,
         autoCollapseEnabled = draftAutoCollapse,
         autoCollapseDelayMs = draftAutoCollapseDelayMs,
         tapOutsideToCollapse = draftTapOutside,
@@ -230,15 +237,22 @@ fun StatusSettingsScreen(
         draftCornerDp != settings.cornerRadiusDp ||
         draftIconDp != settings.iconSizeDp
 
-    val motionDirty = draftEventDurationMs != settings.eventDisplayDurationMs ||
+    val expansionAnimDirty = draftExpansionStyle != settings.expansionStyle ||
+        draftAnimDurationMs != settings.animationDurationMs ||
+        draftAnimSpeed != settings.animationSpeed
+
+    val gesturesDirty = draftSwipeDownQuickAccess != settings.swipeDownQuickAccessEnabled ||
+        draftSwipeUpToHide != settings.swipeUpToHideEnabled ||
+        draftSwipeSidesToSwitch != settings.swipeSidesToSwitchEnabled
+
+    val behaviorDirty = draftEventDurationMs != settings.eventDisplayDurationMs ||
         draftAutoCollapse != settings.autoCollapseEnabled ||
         draftAutoCollapseDelayMs != settings.autoCollapseDelayMs ||
         draftTapOutside != settings.tapOutsideToCollapse ||
-        draftSwipeDownQuickAccess != settings.swipeDownQuickAccessEnabled ||
-        draftSwipeUpToHide != settings.swipeUpToHideEnabled ||
-        draftSwipeSidesToSwitch != settings.swipeSidesToSwitchEnabled ||
         draftHideLandscape != settings.hideInLandscape ||
         draftShowWhenIdle != settings.showWhenIdle
+
+    val motionDirty = expansionAnimDirty || gesturesDirty || behaviorDirty
 
     val anyDirty = colorsDirty || geometryDirty || motionDirty
     var showUnsavedExitDialog by rememberSaveable { mutableStateOf(false) }
@@ -260,16 +274,31 @@ fun StatusSettingsScreen(
         draftIconDp = settings.iconSizeDp
     }
 
-    fun discardMotionDraft() {
+    fun discardExpansionAnimDraft() {
+        draftExpansionStyle = settings.expansionStyle
+        draftAnimDurationMs = settings.animationDurationMs
+        draftAnimSpeed = settings.animationSpeed
+    }
+
+    fun discardGesturesDraft() {
+        draftSwipeDownQuickAccess = settings.swipeDownQuickAccessEnabled
+        draftSwipeUpToHide = settings.swipeUpToHideEnabled
+        draftSwipeSidesToSwitch = settings.swipeSidesToSwitchEnabled
+    }
+
+    fun discardBehaviorDraft() {
         draftEventDurationMs = settings.eventDisplayDurationMs
         draftAutoCollapse = settings.autoCollapseEnabled
         draftAutoCollapseDelayMs = settings.autoCollapseDelayMs
         draftTapOutside = settings.tapOutsideToCollapse
-        draftSwipeDownQuickAccess = settings.swipeDownQuickAccessEnabled
-        draftSwipeUpToHide = settings.swipeUpToHideEnabled
-        draftSwipeSidesToSwitch = settings.swipeSidesToSwitchEnabled
         draftHideLandscape = settings.hideInLandscape
         draftShowWhenIdle = settings.showWhenIdle
+    }
+
+    fun discardMotionDraft() {
+        discardExpansionAnimDraft()
+        discardGesturesDraft()
+        discardBehaviorDraft()
     }
 
     fun discardAllDrafts() {
@@ -704,6 +733,102 @@ fun StatusSettingsScreen(
                 }
 
                 SettingsTab.MOTION -> {
+                    item(key = "expansion_animation_card", contentType = "card") {
+                        val defaults = IslandSettings()
+                        val testScope = rememberCoroutineScope()
+                        var isPlayingTestCycle by remember { mutableStateOf(false) }
+
+                        fun playExpandCollapseDemo() {
+                            if (isPlayingTestCycle) return
+                            isPlayingTestCycle = true
+                            testScope.launch {
+                                listState.animateScrollToItem(0)
+                                viewModel.collapsePreview()
+                                delay(120L)
+                                viewModel.togglePreviewExpanded()
+                                delay(previewSettings.effectiveExpandDurationMs.toLong() + 500L)
+                                viewModel.collapsePreview()
+                                delay(previewSettings.effectiveCollapseDurationMs.toLong() + 120L)
+                                isPlayingTestCycle = false
+                            }
+                        }
+
+                        SectionCard(title = "Animación de expansión") {
+                            IslandExpansionStyle.entries.forEach { style ->
+                                SelectableOptionRow(
+                                    title = style.label,
+                                    subtitle = style.description,
+                                    selected = draftExpansionStyle == style,
+                                    accentColor = primary,
+                                    onClick = { draftExpansionStyle = style },
+                                )
+                            }
+                            HorizontalDivider(color = Color.White.copy(alpha = 0.06f))
+                            SliderSettingRow(
+                                title = "Duración base",
+                                valueLabel = "$draftAnimDurationMs ms",
+                                value = draftAnimDurationMs.toFloat(),
+                                valueRange = 150f..650f,
+                                onValueChange = { draftAnimDurationMs = it.roundToInt() },
+                            )
+                            SliderSettingRow(
+                                title = "Velocidad",
+                                valueLabel = "%.1f×".format(draftAnimSpeed),
+                                value = draftAnimSpeed,
+                                valueRange = 0.5f..2.0f,
+                                onValueChange = {
+                                    // Snap to clean 0.1× steps so speed values are crisp and real
+                                    draftAnimSpeed = ((it * 10f).roundToInt() / 10f).coerceIn(0.5f, 2.0f)
+                                },
+                            )
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(Color.White.copy(alpha = 0.045f))
+                                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Text(
+                                    text = "Expansión ${previewSettings.effectiveExpandDurationMs} ms · Contracción ${previewSettings.effectiveCollapseDurationMs} ms",
+                                    fontSize = 11.sp,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Text(
+                                    text = if (isPlayingTestCycle) "Probando…" else "Probar",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onPrimary,
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .background(if (isPlayingTestCycle) primary.copy(alpha = 0.55f) else primary)
+                                        .clickable(enabled = !isPlayingTestCycle) { playExpandCollapseDemo() }
+                                        .padding(horizontal = 12.dp, vertical = 5.dp),
+                                )
+                            }
+                            DraftActionBar(
+                                isDirty = expansionAnimDirty,
+                                applyLabel = "Aceptar",
+                                factoryResetLabel = "Restablecer valores de fábrica",
+                                onDiscard = ::discardExpansionAnimDraft,
+                                onApply = {
+                                    viewModel.applyExpansionAnimation(
+                                        expansionStyle = draftExpansionStyle,
+                                        animationDurationMs = draftAnimDurationMs,
+                                        animationSpeed = draftAnimSpeed,
+                                    )
+                                },
+                                onFactoryReset = {
+                                    draftExpansionStyle = defaults.expansionStyle
+                                    draftAnimDurationMs = defaults.animationDurationMs
+                                    draftAnimSpeed = defaults.animationSpeed
+                                },
+                            )
+                        }
+                    }
+
                     item(key = "gestures_card", contentType = "card") {
                         SectionCard(title = "Gestos de la isla") {
                             SwitchSettingRow(
@@ -725,6 +850,18 @@ fun StatusSettingsScreen(
                                 subtitle = "Cuando hay dos o más apps activas, desliza a la izquierda o derecha para alternar entre ellas.",
                                 checked = draftSwipeSidesToSwitch,
                                 onCheckedChange = { draftSwipeSidesToSwitch = it },
+                            )
+                            DraftActionBar(
+                                isDirty = gesturesDirty,
+                                applyLabel = "Aceptar",
+                                onDiscard = ::discardGesturesDraft,
+                                onApply = {
+                                    viewModel.applyGestures(
+                                        swipeDownQuickAccessEnabled = draftSwipeDownQuickAccess,
+                                        swipeUpToHideEnabled = draftSwipeUpToHide,
+                                        swipeSidesToSwitchEnabled = draftSwipeSidesToSwitch,
+                                    )
+                                },
                             )
                         }
                     }
@@ -774,19 +911,16 @@ fun StatusSettingsScreen(
                                 onCheckedChange = { draftShowWhenIdle = it },
                             )
                             DraftActionBar(
-                                isDirty = motionDirty,
+                                isDirty = behaviorDirty,
                                 applyLabel = "Aceptar",
                                 factoryResetLabel = "Restablecer valores de fábrica",
-                                onDiscard = ::discardMotionDraft,
+                                onDiscard = ::discardBehaviorDraft,
                                 onApply = {
-                                    viewModel.applyMotion(
+                                    viewModel.applyBehavior(
                                         eventDisplayDurationMs = draftEventDurationMs,
                                         autoCollapseEnabled = draftAutoCollapse,
                                         autoCollapseDelayMs = draftAutoCollapseDelayMs,
                                         tapOutsideToCollapse = draftTapOutside,
-                                        swipeDownQuickAccessEnabled = draftSwipeDownQuickAccess,
-                                        swipeUpToHideEnabled = draftSwipeUpToHide,
-                                        swipeSidesToSwitchEnabled = draftSwipeSidesToSwitch,
                                         hideInLandscape = draftHideLandscape,
                                         showWhenIdle = draftShowWhenIdle,
                                     )
@@ -796,9 +930,6 @@ fun StatusSettingsScreen(
                                     draftAutoCollapse = defaults.autoCollapseEnabled
                                     draftAutoCollapseDelayMs = defaults.autoCollapseDelayMs
                                     draftTapOutside = defaults.tapOutsideToCollapse
-                                    draftSwipeDownQuickAccess = defaults.swipeDownQuickAccessEnabled
-                                    draftSwipeUpToHide = defaults.swipeUpToHideEnabled
-                                    draftSwipeSidesToSwitch = defaults.swipeSidesToSwitchEnabled
                                     draftHideLandscape = defaults.hideInLandscape
                                     draftShowWhenIdle = defaults.showWhenIdle
                                 },

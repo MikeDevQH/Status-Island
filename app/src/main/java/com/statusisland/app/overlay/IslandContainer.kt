@@ -2,7 +2,10 @@ package com.statusisland.app.overlay
 
 import android.animation.ValueAnimator
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationSpec
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutLinearInEasing
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -12,6 +15,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -70,6 +74,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.statusisland.app.core.model.DynamicColorMode
 import com.statusisland.app.core.model.FeatureId
+import com.statusisland.app.core.model.IslandExpansionStyle
 import com.statusisland.app.core.model.IslandSettings
 import com.statusisland.app.core.model.IslandStyle
 import com.statusisland.app.core.ui.theme.IslandColors
@@ -209,6 +214,74 @@ data class IslandQuickAction(
     val onClick: () -> Unit,
 )
 
+/**
+ * Computes damped harmonic spring stiffness calibrated so 98% settle time matches [durationMs].
+ */
+internal fun stiffnessForDurationMs(durationMs: Int, dampingRatio: Float = 0.74f): Float {
+    val sec = (durationMs.coerceIn(90, 950) / 1000f)
+    val omega = 4.0f / (dampingRatio.coerceIn(0.45f, 1.0f) * sec)
+    return (omega * omega).coerceIn(55f, 2200f)
+}
+
+private val EmphasizedDecelerate = CubicBezierEasing(0.2f, 0f, 0f, 1f)
+private val EmphasizedAccelerate = CubicBezierEasing(0.3f, 0f, 0.8f, 0.15f)
+
+private fun enterSpecFor(settings: IslandSettings): AnimationSpec<Float> {
+    val ms = settings.effectiveExpandDurationMs
+    return when (settings.expansionStyle) {
+        IslandExpansionStyle.GROW -> tween(durationMillis = ms, easing = EmphasizedDecelerate)
+        IslandExpansionStyle.DROP_ELASTIC -> spring(
+            dampingRatio = 0.62f,
+            stiffness = stiffnessForDurationMs(ms, dampingRatio = 0.62f),
+        )
+        IslandExpansionStyle.BLOOM_FADE -> tween(durationMillis = ms, easing = FastOutSlowInEasing)
+    }
+}
+
+private fun exitSpecFor(settings: IslandSettings): AnimationSpec<Float> {
+    val ms = settings.effectiveCollapseDurationMs
+    return when (settings.expansionStyle) {
+        IslandExpansionStyle.GROW -> tween(durationMillis = ms, easing = EmphasizedAccelerate)
+        IslandExpansionStyle.DROP_ELASTIC -> tween(durationMillis = ms, easing = FastOutLinearInEasing)
+        IslandExpansionStyle.BLOOM_FADE -> tween(durationMillis = ms, easing = FastOutLinearInEasing)
+    }
+}
+
+private fun Modifier.islandExpansionTransform(
+    progress: () -> Float,
+    settings: IslandSettings,
+    isCard: Boolean,
+): Modifier = graphicsLayer {
+    val raw = progress()
+    val clamped = raw.coerceIn(0f, 1f)
+    transformOrigin = TransformOrigin(0.5f, 0f)
+    when (settings.expansionStyle) {
+        IslandExpansionStyle.GROW -> {
+            // Subtle, faithful growth from pill proportions downward & exact shrink back
+            val baseX = (settings.collapsedWidthDp / 342f).coerceIn(0.32f, 0.80f)
+            val baseY = (settings.collapsedHeightDp / (if (isCard) 150f else 220f)).coerceIn(0.24f, 0.62f)
+            scaleX = baseX + (1f - baseX) * clamped
+            scaleY = baseY + (1f - baseY) * clamped
+            translationY = 0f
+            alpha = (0.18f + 0.82f * (clamped * 1.4f).coerceIn(0f, 1f))
+        }
+        IslandExpansionStyle.DROP_ELASTIC -> {
+            // Noticeable elastic drop straight down from top cutout with subtle spring overshoot
+            scaleX = 0.86f + 0.14f * raw.coerceIn(0f, 1.10f)
+            scaleY = 0.78f + 0.22f * raw.coerceIn(0f, 1.12f)
+            translationY = (1f - raw) * (-42.dp.toPx())
+            alpha = (clamped * 1.55f).coerceIn(0f, 1f)
+        }
+        IslandExpansionStyle.BLOOM_FADE -> {
+            // Calm, silky fade + gentle centered zoom (no drop, no bounce)
+            scaleX = 0.88f + 0.12f * clamped
+            scaleY = 0.88f + 0.12f * clamped
+            translationY = 0f
+            alpha = clamped
+        }
+    }
+}
+
 enum class IslandRenderSlot {
     ALL,
     COLLAPSED_ONLY,
@@ -231,6 +304,8 @@ fun StatusIslandContainer(
     onSelectEvent: (String) -> Unit,
     quickActions: List<IslandQuickAction> = emptyList(),
     renderSlot: IslandRenderSlot = IslandRenderSlot.ALL,
+    isOpenTargetVisible: Boolean = true,
+    onCloseAnimationFinished: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val scope = rememberCoroutineScope()
@@ -355,6 +430,21 @@ fun StatusIslandContainer(
     }
 
     val interactionSource = remember { MutableInteractionSource() }
+    val isPressed by interactionSource.collectIsPressedAsState()
+    val pressScale = remember { Animatable(1f) }
+    LaunchedEffect(isPressed, isExpanded, reduceMotion) {
+        if (!isExpanded && !reduceMotion) {
+            pressScale.animateTo(
+                targetValue = if (isPressed) 0.94f else 1f,
+                animationSpec = spring(
+                    dampingRatio = 0.72f,
+                    stiffness = Spring.StiffnessMedium,
+                ),
+            )
+        } else {
+            pressScale.snapTo(1f)
+        }
+    }
 
     Box(
         modifier = modifier.graphicsLayer {
@@ -371,45 +461,73 @@ fun StatusIslandContainer(
                     settings = settings,
                     registry = registry,
                     reduceMotion = reduceMotion,
+                    targetVisible = isOpenTargetVisible,
                     onInteract = onInteract,
                     onCollapse = onCollapse,
+                    onCloseAnimationFinished = onCloseAnimationFinished,
                     onDismissEvent = onDismissEvent,
                     onHideIsland = { triggerSwipeUpHide() },
                     onSelectAndExpand = onSelectEvent,
                 )
             } else {
-                val expandEnter = remember(isExpanded, primaryEvent?.id) {
-                    Animatable(if (reduceMotion || !isExpanded) 1f else 0f)
+                val expandProgress = remember {
+                    Animatable(if (!isExpanded || reduceMotion) 1f else 0f)
                 }
-                LaunchedEffect(isExpanded, primaryEvent?.id, reduceMotion) {
-                    if (isExpanded && !reduceMotion) {
-                        expandEnter.snapTo(0f)
-                        expandEnter.animateTo(
-                            targetValue = 1f,
-                            animationSpec = spring(
-                                stiffness = Spring.StiffnessMediumLow,
-                                dampingRatio = 0.88f,
-                            ),
-                        )
+                var lastWasExpanded by remember { mutableStateOf(false) }
+                LaunchedEffect(
+                    isExpanded,
+                    isOpenTargetVisible,
+                    primaryEvent?.id,
+                    settings.expansionStyle,
+                    reduceMotion,
+                ) {
+                    if (!isExpanded) {
+                        lastWasExpanded = false
+                        expandProgress.snapTo(1f)
+                        return@LaunchedEffect
+                    }
+                    if (isOpenTargetVisible) {
+                        val justExpanded = !lastWasExpanded
+                        lastWasExpanded = true
+                        if (reduceMotion) {
+                            expandProgress.snapTo(1f)
+                        } else {
+                            if (justExpanded) {
+                                expandProgress.snapTo(0f)
+                            }
+                            expandProgress.animateTo(
+                                targetValue = 1f,
+                                animationSpec = enterSpecFor(settings),
+                            )
+                        }
                     } else {
-                        expandEnter.snapTo(1f)
+                        lastWasExpanded = true
+                        if (reduceMotion) {
+                            expandProgress.snapTo(0f)
+                        } else {
+                            expandProgress.animateTo(
+                                targetValue = 0f,
+                                animationSpec = exitSpecFor(settings),
+                            )
+                        }
+                        onCloseAnimationFinished?.invoke()
                     }
                 }
                 Surface(
                     modifier = Modifier
                         .then(
                             if (isExpanded) {
-                                Modifier.graphicsLayer {
-                                    val t = expandEnter.value
-                                    val clamped = t.coerceIn(0f, 1f)
-                                    alpha = (clamped * 1.4f).coerceIn(0f, 1f)
-                                    translationY = (1f - t) * (-22.dp.toPx())
-                                    scaleX = 0.90f + 0.10f * clamped
-                                    scaleY = 0.86f + 0.14f * clamped
-                                    transformOrigin = TransformOrigin(0.5f, 0f)
-                                }
+                                Modifier.islandExpansionTransform(
+                                    progress = { expandProgress.value },
+                                    settings = settings,
+                                    isCard = true,
+                                )
                             } else {
-                                Modifier
+                                Modifier.graphicsLayer {
+                                    scaleX = pressScale.value
+                                    scaleY = pressScale.value
+                                    transformOrigin = TransformOrigin(0.5f, 0.5f)
+                                }
                             },
                         )
                         .shadow(
@@ -638,8 +756,10 @@ private fun StackedDeckContainer(
     settings: IslandSettings,
     registry: FeatureRegistry,
     reduceMotion: Boolean,
+    targetVisible: Boolean,
     onInteract: () -> Unit,
     onCollapse: () -> Unit,
+    onCloseAnimationFinished: (() -> Unit)?,
     onDismissEvent: (String) -> Unit,
     onHideIsland: () -> Unit,
     onSelectAndExpand: (String) -> Unit,
@@ -652,15 +772,29 @@ private fun StackedDeckContainer(
     val closeDragY = remember { Animatable(0f) }
     var isClosing by remember { mutableStateOf(false) }
 
-    LaunchedEffect(Unit) {
-        if (!reduceMotion) {
-            deckProgress.animateTo(
-                targetValue = 1f,
-                animationSpec = spring(
-                    stiffness = Spring.StiffnessMediumLow,
-                    dampingRatio = 0.88f,
-                ),
-            )
+    LaunchedEffect(targetVisible, reduceMotion) {
+        if (targetVisible) {
+            isClosing = false
+            if (reduceMotion) {
+                deckProgress.snapTo(1f)
+            } else {
+                deckProgress.animateTo(
+                    targetValue = 1f,
+                    animationSpec = enterSpecFor(settings),
+                )
+            }
+        } else {
+            isClosing = true
+            closeDragY.snapTo(0f)
+            if (reduceMotion) {
+                deckProgress.snapTo(0f)
+            } else {
+                deckProgress.animateTo(
+                    targetValue = 0f,
+                    animationSpec = exitSpecFor(settings),
+                )
+            }
+            onCloseAnimationFinished?.invoke()
         }
     }
 
@@ -675,12 +809,10 @@ private fun StackedDeckContainer(
             launch { closeDragY.snapTo(0f) }
             deckProgress.animateTo(
                 targetValue = 0f,
-                animationSpec = tween(
-                    durationMillis = 175,
-                    easing = FastOutLinearInEasing,
-                ),
+                animationSpec = exitSpecFor(settings),
             )
             onCollapse()
+            onCloseAnimationFinished?.invoke()
         }
     }
 

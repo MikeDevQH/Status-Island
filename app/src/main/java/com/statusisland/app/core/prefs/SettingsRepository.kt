@@ -6,12 +6,14 @@ import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.statusisland.app.core.model.DynamicColorMode
 import com.statusisland.app.core.model.FeatureId
+import com.statusisland.app.core.model.IslandExpansionStyle
 import com.statusisland.app.core.model.IslandSettings
 import com.statusisland.app.core.model.IslandStyle
 import kotlinx.coroutines.flow.Flow
@@ -39,6 +41,9 @@ class SettingsRepository(private val context: Context) {
         val TRANSPARENCY = floatPreferencesKey("transparency")
         val ICON_SIZE_DP = floatPreferencesKey("icon_size_dp")
         val EVENT_DISPLAY_DURATION_MS = longPreferencesKey("event_display_duration_ms")
+        val EXPANSION_STYLE = stringPreferencesKey("expansion_style")
+        val ANIMATION_DURATION_MS = intPreferencesKey("animation_duration_ms")
+        val ANIMATION_SPEED = floatPreferencesKey("animation_speed")
         val AUTO_COLLAPSE_ENABLED = booleanPreferencesKey("auto_collapse_enabled")
         val AUTO_COLLAPSE_DELAY_MS = longPreferencesKey("auto_collapse_delay_ms")
         val TAP_OUTSIDE_TO_COLLAPSE = booleanPreferencesKey("tap_outside_to_collapse")
@@ -105,6 +110,13 @@ class SettingsRepository(private val context: Context) {
                     .coerceIn(12f, 28f),
                 eventDisplayDurationMs = (prefs[Keys.EVENT_DISPLAY_DURATION_MS]
                     ?: defaults.eventDisplayDurationMs).coerceIn(2000L, 12000L),
+                expansionStyle = IslandExpansionStyle.entries
+                    .firstOrNull { it.name == prefs[Keys.EXPANSION_STYLE] }
+                    ?: defaults.expansionStyle,
+                animationDurationMs = (prefs[Keys.ANIMATION_DURATION_MS]
+                    ?: defaults.animationDurationMs).coerceIn(150, 650),
+                animationSpeed = (prefs[Keys.ANIMATION_SPEED]
+                    ?: defaults.animationSpeed).coerceIn(0.5f, 2.0f),
                 autoCollapseEnabled = prefs[Keys.AUTO_COLLAPSE_ENABLED]
                     ?: defaults.autoCollapseEnabled,
                 autoCollapseDelayMs = (prefs[Keys.AUTO_COLLAPSE_DELAY_MS]
@@ -204,8 +216,53 @@ class SettingsRepository(private val context: Context) {
         }
     }
 
+    suspend fun applyExpansionAnimation(
+        expansionStyle: IslandExpansionStyle,
+        animationDurationMs: Int,
+        animationSpeed: Float,
+    ) {
+        context.statusIslandDataStore.edit { prefs ->
+            prefs[Keys.EXPANSION_STYLE] = expansionStyle.name
+            prefs[Keys.ANIMATION_DURATION_MS] = animationDurationMs.coerceIn(150, 650)
+            prefs[Keys.ANIMATION_SPEED] = animationSpeed.coerceIn(0.5f, 2.0f)
+        }
+    }
+
+    suspend fun applyGestures(
+        swipeDownQuickAccessEnabled: Boolean,
+        swipeUpToHideEnabled: Boolean,
+        swipeSidesToSwitchEnabled: Boolean,
+    ) {
+        context.statusIslandDataStore.edit { prefs ->
+            prefs[Keys.SWIPE_DOWN_QUICK_ACCESS] = swipeDownQuickAccessEnabled
+            prefs[Keys.SWIPE_UP_TO_HIDE] = swipeUpToHideEnabled
+            prefs[Keys.SWIPE_SIDES_TO_SWITCH] = swipeSidesToSwitchEnabled
+        }
+    }
+
+    suspend fun applyBehavior(
+        eventDisplayDurationMs: Long,
+        autoCollapseEnabled: Boolean,
+        autoCollapseDelayMs: Long,
+        tapOutsideToCollapse: Boolean,
+        hideInLandscape: Boolean,
+        showWhenIdle: Boolean,
+    ) {
+        context.statusIslandDataStore.edit { prefs ->
+            prefs[Keys.EVENT_DISPLAY_DURATION_MS] = eventDisplayDurationMs.coerceIn(2000L, 12000L)
+            prefs[Keys.AUTO_COLLAPSE_ENABLED] = autoCollapseEnabled
+            prefs[Keys.AUTO_COLLAPSE_DELAY_MS] = autoCollapseDelayMs.coerceIn(2500L, 20000L)
+            prefs[Keys.TAP_OUTSIDE_TO_COLLAPSE] = tapOutsideToCollapse
+            prefs[Keys.HIDE_IN_LANDSCAPE] = hideInLandscape
+            prefs[Keys.SHOW_WHEN_IDLE] = showWhenIdle
+        }
+    }
+
     suspend fun applyMotion(
         eventDisplayDurationMs: Long,
+        expansionStyle: IslandExpansionStyle,
+        animationDurationMs: Int,
+        animationSpeed: Float,
         autoCollapseEnabled: Boolean,
         autoCollapseDelayMs: Long,
         tapOutsideToCollapse: Boolean,
@@ -217,6 +274,9 @@ class SettingsRepository(private val context: Context) {
     ) {
         context.statusIslandDataStore.edit { prefs ->
             prefs[Keys.EVENT_DISPLAY_DURATION_MS] = eventDisplayDurationMs.coerceIn(2000L, 12000L)
+            prefs[Keys.EXPANSION_STYLE] = expansionStyle.name
+            prefs[Keys.ANIMATION_DURATION_MS] = animationDurationMs.coerceIn(150, 650)
+            prefs[Keys.ANIMATION_SPEED] = animationSpeed.coerceIn(0.5f, 2.0f)
             prefs[Keys.AUTO_COLLAPSE_ENABLED] = autoCollapseEnabled
             prefs[Keys.AUTO_COLLAPSE_DELAY_MS] = autoCollapseDelayMs.coerceIn(2500L, 20000L)
             prefs[Keys.TAP_OUTSIDE_TO_COLLAPSE] = tapOutsideToCollapse

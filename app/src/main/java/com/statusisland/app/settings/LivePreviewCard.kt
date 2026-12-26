@@ -26,7 +26,11 @@ import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -40,6 +44,7 @@ import com.statusisland.app.core.model.FeatureId
 import com.statusisland.app.core.model.IslandSettings
 import com.statusisland.app.events.IslandUiState
 import com.statusisland.app.island.FeatureRegistry
+import com.statusisland.app.island.IslandPresentation
 import com.statusisland.app.overlay.IslandQuickAction
 import com.statusisland.app.overlay.StatusIslandContainer
 import kotlin.math.roundToInt
@@ -133,11 +138,34 @@ fun LiveIslandPreviewCard(
                     )
                 }
 
+                // Keep preview open during exit animation so expand AND collapse match real overlay!
+                val wantsOpen = isExpanded || isStacked
+                var keepOpenRendered by remember { mutableStateOf(wantsOpen) }
+                var lastOpenPreviewState by remember { mutableStateOf<IslandUiState?>(null) }
+
+                LaunchedEffect(wantsOpen, previewState) {
+                    if (wantsOpen) {
+                        lastOpenPreviewState = previewState
+                        keepOpenRendered = true
+                    }
+                }
+
+                val effectivePreviewState = if (!wantsOpen && keepOpenRendered && lastOpenPreviewState != null) {
+                    lastOpenPreviewState!!
+                } else {
+                    previewState
+                }
+
                 StatusIslandContainer(
-                    uiState = previewState,
+                    uiState = effectivePreviewState,
                     settings = settings,
                     registry = registry,
                     quickActions = previewQuickActions,
+                    isOpenTargetVisible = wantsOpen,
+                    onCloseAnimationFinished = {
+                        keepOpenRendered = false
+                        lastOpenPreviewState = null
+                    },
                     onToggleExpand = onToggleExpand,
                     onOpenStack = onOpenStack,
                     onCollapse = onCollapse,
