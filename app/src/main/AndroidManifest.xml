@@ -74,6 +74,19 @@
             android:exported="false" />
 
         <service
+            android:name=".overlay.StatusAccessibilityOverlayService"
+            android:exported="false"
+            android:label="@string/accessibility_overlay_label"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/accessibility_overlay_config" />
+        </service>
+
+        <service
             android:name=".features.notifications.StatusNotificationListenerService"
             android:exported="true"
             android:label="@string/notification_listener_label"

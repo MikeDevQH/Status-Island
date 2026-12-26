@@ -94,14 +94,13 @@ fun LiveIslandPreviewCard(
                 .border(0.75.dp, Color.White.copy(alpha = 0.08f), RoundedCornerShape(20.dp))
                 .padding(bottom = 18.dp),
         ) {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
+            if (settings.dockToTopEdge) {
+                // True docked preview: status indicators and island share the top bezel at y = 0
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 9.dp),
+                        .padding(horizontal = 16.dp, vertical = 9.dp)
+                        .align(Alignment.TopCenter),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
@@ -111,13 +110,6 @@ fun LiveIslandPreviewCard(
                         fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold,
                     )
-                    Box(
-                        modifier = Modifier
-                            .size(9.dp)
-                            .clip(CircleShape)
-                            .background(Color.Black)
-                            .border(0.75.dp, Color.White.copy(alpha = 0.16f), CircleShape),
-                    )
                     Text(
                         text = "5G  84%",
                         color = Color.White.copy(alpha = 0.72f),
@@ -125,8 +117,42 @@ fun LiveIslandPreviewCard(
                         fontWeight = FontWeight.Medium,
                     )
                 }
+            }
 
-                Spacer(modifier = Modifier.height(settings.verticalOffsetDp.coerceAtLeast(0f).dp / 2.2f))
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                if (!settings.dockToTopEdge) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 9.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "9:41",
+                            color = Color.White.copy(alpha = 0.72f),
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Box(
+                            modifier = Modifier
+                                .size(9.dp)
+                                .clip(CircleShape)
+                                .background(Color.Black)
+                                .border(0.75.dp, Color.White.copy(alpha = 0.16f), CircleShape),
+                        )
+                        Text(
+                            text = "5G  84%",
+                            color = Color.White.copy(alpha = 0.72f),
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Medium,
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(settings.verticalOffsetDp.coerceAtLeast(0f).dp / 2.2f))
+                }
 
                 val previewQuickActions = remember {
                     listOf(

@@ -4,42 +4,42 @@ enum class FeatureId(
     val title: String,
     val subtitle: String,
 ) {
-    MEDIA("Música y Multimedia", "Detecta reproducción activa, portada, progreso y controles"),
-    NOTIFICATIONS("Notificaciones", "Muestra alertas entrantes, detalles, abrir y descartar"),
-    FLASHLIGHT("Linterna", "Control rápido de linterna e intensidad en hardware compatible"),
-    BATTERY("Batería y Carga", "Porcentaje, estado de carga y animaciones al conectar"),
-    VOLUME("Volumen", "Control de volumen multimedia con panel interactivo"),
-    TIMER("Temporizador", "Refleja el temporizador activo del reloj del móvil y sus controles"),
-    STOPWATCH("Cronómetro", "Refleja el cronómetro activo del reloj del móvil y sus botones"),
-    RECORDER("Grabadora", "Refleja la grabadora de voz activa del móvil, tiempo y botones"),
-    CALLS("Llamadas", "Estado de llamadas permitido por el sistema y acciones rápidas"),
-    WEATHER("Clima", "Temperatura e icono del tiempo real de forma continua en la isla"),
+    MEDIA("Música y videos", "Muestra la canción que suena con portada, progreso y botones"),
+    WEATHER("Clima", "Muestra la temperatura y el icono del tiempo siempre a la vista"),
+    BATTERY("Batería y carga", "Avisa al conectar el cargador y muestra el nivel de batería"),
+    VOLUME("Volumen", "Controla el volumen multimedia desde la isla"),
+    FLASHLIGHT("Linterna", "Enciende, apaga y regula la linterna al instante"),
+    TIMER("Temporizador", "Muestra la cuenta regresiva del reloj de tu teléfono"),
+    STOPWATCH("Cronómetro", "Muestra el tiempo del cronómetro de tu teléfono"),
+    RECORDER("Grabadora", "Muestra cuando estás grabando una nota de voz"),
+    CALLS("Llamadas", "Muestra cuándo entra o hay una llamada activa"),
+    NOTIFICATIONS("Notificaciones", "Muestra los avisos que te llegan y permite abrirlos o cerrarlos"),
 }
 
 enum class IslandStyle(val label: String, val description: String) {
-    LIQUID_GLASS("Liquid Glass", "Cristal líquido translúcido con reflejo superior especular"),
-    OBSIDIAN_EDGE("Obsidiana Mate", "Superficie profunda minimalista con contorno fino"),
-    AURORA_HALO("Halo Aura", "Borde degradado luminoso con el tono de acento activo"),
-    FROST_CAPSULE("Cápsula Esmerilada", "Acabado satinado con luz difusa en el perímetro"),
+    LIQUID_GLASS("Cristal líquido", "Translúcido con un brillo suave en el borde superior"),
+    OBSIDIAN_EDGE("Negro mate", "Oscuro, limpio y discreto con contorno fino"),
+    AURORA_HALO("Borde luminoso", "Contorno suave que brilla con el color activo"),
+    FROST_CAPSULE("Esmerilado", "Acabado satinado con luz difusa alrededor"),
 }
 
 enum class DynamicColorMode(val label: String, val description: String) {
-    MANUAL("Manual", "Elige un tema listo o personaliza fondo y acento con el selector"),
-    PER_APP("Color de cada app", "Cover de la canción en música, rojo grabadora, verde carga, morado reloj"),
+    MANUAL("Tu color", "Usa un tema listo o elige exactamente el fondo y color que prefieras"),
+    PER_APP("Según cada app", "Cambia solo: portada en música, verde en carga, rojo en grabadora y más"),
 }
 
 enum class IslandExpansionStyle(val label: String, val description: String) {
     GROW(
-        "Crecer y contraer",
-        "Crece suavemente desde la píldora hacia abajo y vuelve a achicarse igual",
+        "Crecer desde la píldora",
+        "Se agranda suavemente hacia abajo y se vuelve a encoger igual",
     ),
     DROP_ELASTIC(
-        "Despliegue elástico",
-        "Desciende con fluidez desde arriba con un rebote mínimo y natural",
+        "Bajada elástica",
+        "Desciende con un pequeño rebote suave y natural",
     ),
     BLOOM_FADE(
-        "Floración suave",
-        "Zoom delicado con fundido progresivo, limpio y sin rebote",
+        "Aparición suave",
+        "Se deja ver poco a poco con un zoom ligero, sin rebote",
     ),
 }
 
@@ -50,7 +50,13 @@ data class IslandSettings(
     val collapsedHeightDp: Float = 34f,
     val verticalOffsetDp: Float = 6f,
     val horizontalOffsetDp: Float = 0f,
+    val dockToTopEdge: Boolean = false,
     val cornerRadiusDp: Float = 17f,
+    val perCornerRadiusEnabled: Boolean = false,
+    val topStartCornerDp: Float = 17f,
+    val topEndCornerDp: Float = 17f,
+    val bottomStartCornerDp: Float = 17f,
+    val bottomEndCornerDp: Float = 17f,
     val backgroundColorArgb: Long = 0xFF000000L,
     val accentColorArgb: Long = 0xFFFFFFFFL,
     val dynamicColorMode: DynamicColorMode = DynamicColorMode.MANUAL,
@@ -98,4 +104,46 @@ data class IslandSettings(
         get() = (effectiveExpandDurationMs * 0.80f)
             .toInt()
             .coerceIn(75, 760)
+
+    fun effectiveCollapsedCornersDp(): IslandCornerRadii {
+        val maxCorner = (collapsedHeightDp / 2f).coerceAtLeast(4f)
+        return if (perCornerRadiusEnabled) {
+            IslandCornerRadii(
+                topStart = topStartCornerDp.coerceIn(0f, maxCorner),
+                topEnd = topEndCornerDp.coerceIn(0f, maxCorner),
+                bottomEnd = bottomEndCornerDp.coerceIn(0f, maxCorner),
+                bottomStart = bottomStartCornerDp.coerceIn(0f, maxCorner),
+            )
+        } else {
+            val r = cornerRadiusDp.coerceIn(0f, maxCorner)
+            IslandCornerRadii(r, r, r, r)
+        }
+    }
+
+    fun effectiveExpandedCornersDp(): IslandCornerRadii {
+        val maxCorner = (collapsedHeightDp / 2f).coerceAtLeast(4f)
+        fun scaleCorner(rawDp: Float): Float {
+            val clamped = rawDp.coerceIn(0f, maxCorner)
+            return if (clamped <= 0.5f) {
+                0f
+            } else {
+                val ratio = (clamped / maxCorner).coerceIn(0f, 1f)
+                6f + 22f * ratio
+            }
+        }
+        val collapsed = effectiveCollapsedCornersDp()
+        return IslandCornerRadii(
+            topStart = scaleCorner(collapsed.topStart),
+            topEnd = scaleCorner(collapsed.topEnd),
+            bottomEnd = scaleCorner(collapsed.bottomEnd),
+            bottomStart = scaleCorner(collapsed.bottomStart),
+        )
+    }
 }
+
+data class IslandCornerRadii(
+    val topStart: Float,
+    val topEnd: Float,
+    val bottomEnd: Float,
+    val bottomStart: Float,
+)

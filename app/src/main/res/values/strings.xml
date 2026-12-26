@@ -1,4 +1,6 @@
 <resources>
     <string name="app_name">Status Island</string>
-    <string name="notification_listener_label">Status Island — Notificaciones y Multimedia</string>
+    <string name="notification_listener_label">Status Island — Música y avisos</string>
+    <string name="accessibility_overlay_label">Status Island — Isla en el borde superior</string>
+    <string name="accessibility_overlay_description">Se usa solo para colocar la isla en el borde de arriba por encima de los iconos del sistema y que puedas tocarla. No lee tu pantalla ni guarda información personal.</string>
 </resources>

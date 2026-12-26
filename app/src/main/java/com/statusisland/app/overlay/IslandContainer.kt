@@ -74,6 +74,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.statusisland.app.core.model.DynamicColorMode
 import com.statusisland.app.core.model.FeatureId
+import com.statusisland.app.core.model.IslandCornerRadii
 import com.statusisland.app.core.model.IslandExpansionStyle
 import com.statusisland.app.core.model.IslandSettings
 import com.statusisland.app.core.model.IslandStyle
@@ -372,13 +373,17 @@ fun StatusIslandContainer(
     }
     val isOpen = isExpanded || isStacked
 
-    val maxCollapsedCorner = (settings.collapsedHeightDp / 2f).coerceAtLeast(4f)
-    val effectiveCollapsedCorner = settings.cornerRadiusDp.coerceIn(2f, maxCollapsedCorner)
-    val roundnessRatio = (effectiveCollapsedCorner / maxCollapsedCorner).coerceIn(0f, 1f)
-    val collapsedCorner = effectiveCollapsedCorner.dp
-    val expandedCorner = (10f + 18f * roundnessRatio).dp
-    val currentCorner = if (isExpanded) expandedCorner else collapsedCorner
-    val shape = RoundedCornerShape(currentCorner)
+    val currentCorners = if (isExpanded) {
+        settings.effectiveExpandedCornersDp()
+    } else {
+        settings.effectiveCollapsedCornersDp()
+    }
+    val shape = RoundedCornerShape(
+        topStart = currentCorners.topStart.dp,
+        topEnd = currentCorners.topEnd.dp,
+        bottomEnd = currentCorners.bottomEnd.dp,
+        bottomStart = currentCorners.bottomStart.dp,
+    )
 
     // Key remember on media cover/app accents AND title so cover color updates live on EVERY song!
     val mediaPayload = primaryEvent?.payload as? MediaPayload
@@ -540,7 +545,7 @@ fun StatusIslandContainer(
                             if (collapsedProgress != null) {
                                 Modifier.progressPillBorder(
                                     progress = collapsedProgress,
-                                    cornerRadius = currentCorner,
+                                    corners = currentCorners,
                                     color = ringColor,
                                 )
                             } else {
@@ -698,7 +703,7 @@ fun StatusIslandContainer(
 
 private fun Modifier.progressPillBorder(
     progress: Float,
-    cornerRadius: Dp,
+    corners: IslandCornerRadii,
     color: Color,
 ): Modifier = drawWithContent {
     drawContent()
@@ -706,8 +711,9 @@ private fun Modifier.progressPillBorder(
     val inset = strokePx * 0.5f
     val rectW = size.width - strokePx
     val rectH = size.height - strokePx
-    val radius = cornerRadius.toPx().coerceAtMost(minOf(rectW, rectH) * 0.5f)
     if (rectW <= 0f || rectH <= 0f) return@drawWithContent
+    val maxR = minOf(rectW, rectH) * 0.5f
+    fun cap(dpVal: Float) = CornerRadius(dpVal.dp.toPx().coerceIn(0f, maxR), dpVal.dp.toPx().coerceIn(0f, maxR))
 
     val fullPath = Path().apply {
         addRoundRect(
@@ -716,7 +722,10 @@ private fun Modifier.progressPillBorder(
                 top = inset,
                 right = inset + rectW,
                 bottom = inset + rectH,
-                cornerRadius = CornerRadius(radius, radius),
+                topLeftCornerRadius = cap(corners.topStart),
+                topRightCornerRadius = cap(corners.topEnd),
+                bottomRightCornerRadius = cap(corners.bottomEnd),
+                bottomLeftCornerRadius = cap(corners.bottomStart),
             ),
         )
     }

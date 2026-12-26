@@ -1,6 +1,7 @@
 package com.statusisland.app.core.permissions
 
 import android.Manifest
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -8,6 +9,7 @@ import android.net.Uri
 import android.provider.Settings
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import com.statusisland.app.overlay.StatusAccessibilityOverlayService
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -15,6 +17,7 @@ import kotlinx.coroutines.flow.asStateFlow
 data class PermissionStatus(
     val canDrawOverlays: Boolean = false,
     val notificationListenerEnabled: Boolean = false,
+    val accessibilityOverlayEnabled: Boolean = false,
     val phoneStateGranted: Boolean = false,
     val locationGranted: Boolean = false,
     val hasCameraFlashHardware: Boolean = false,
@@ -47,16 +50,32 @@ class PermissionManager(private val context: Context) {
             Manifest.permission.ACCESS_COARSE_LOCATION,
         ) == PackageManager.PERMISSION_GRANTED
 
+        val accessibilityEnabled = isAccessibilityOverlayEnabled()
+
         val hasCameraFlash = context.packageManager
             .hasSystemFeature(PackageManager.FEATURE_CAMERA_FLASH)
 
         return PermissionStatus(
             canDrawOverlays = canDrawOverlays,
             notificationListenerEnabled = notificationListenerEnabled,
+            accessibilityOverlayEnabled = accessibilityEnabled,
             phoneStateGranted = phoneStateGranted,
             locationGranted = locationGranted,
             hasCameraFlashHardware = hasCameraFlash,
         )
+    }
+
+    private fun isAccessibilityOverlayEnabled(): Boolean {
+        if (StatusAccessibilityOverlayService.isConnected.value) return true
+        val expected = ComponentName(context, StatusAccessibilityOverlayService::class.java)
+            .flattenToString()
+        val enabledServices = runCatching {
+            Settings.Secure.getString(
+                context.contentResolver,
+                Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,
+            )
+        }.getOrNull().orEmpty()
+        return enabledServices.split(':').any { it.equals(expected, ignoreCase = true) }
     }
 
     fun overlaySettingsIntent(): Intent = Intent(
@@ -66,5 +85,14 @@ class PermissionManager(private val context: Context) {
 
     fun notificationListenerSettingsIntent(): Intent = Intent(
         Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS,
+    ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+
+    fun accessibilitySettingsIntent(): Intent = Intent(
+        Settings.ACTION_ACCESSIBILITY_SETTINGS,
+    ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+
+    fun appInfoSettingsIntent(): Intent = Intent(
+        Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+        Uri.parse("package:${context.packageName}"),
     ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
 }

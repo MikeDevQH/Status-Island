@@ -34,7 +34,13 @@ class SettingsRepository(private val context: Context) {
         val COLLAPSED_HEIGHT_DP = floatPreferencesKey("collapsed_height_dp")
         val VERTICAL_OFFSET_DP = floatPreferencesKey("vertical_offset_dp")
         val HORIZONTAL_OFFSET_DP = floatPreferencesKey("horizontal_offset_dp")
+        val DOCK_TO_TOP_EDGE = booleanPreferencesKey("dock_to_top_edge")
         val CORNER_RADIUS_DP = floatPreferencesKey("corner_radius_dp")
+        val PER_CORNER_RADIUS_ENABLED = booleanPreferencesKey("per_corner_radius_enabled")
+        val TOP_START_CORNER_DP = floatPreferencesKey("top_start_corner_dp")
+        val TOP_END_CORNER_DP = floatPreferencesKey("top_end_corner_dp")
+        val BOTTOM_START_CORNER_DP = floatPreferencesKey("bottom_start_corner_dp")
+        val BOTTOM_END_CORNER_DP = floatPreferencesKey("bottom_end_corner_dp")
         val BACKGROUND_COLOR_ARGB = longPreferencesKey("background_color_argb")
         val ACCENT_COLOR_ARGB = longPreferencesKey("accent_color_argb")
         val DYNAMIC_COLOR_MODE = stringPreferencesKey("dynamic_color_mode")
@@ -98,8 +104,19 @@ class SettingsRepository(private val context: Context) {
                     .coerceIn(-12f, 64f),
                 horizontalOffsetDp = (prefs[Keys.HORIZONTAL_OFFSET_DP] ?: defaults.horizontalOffsetDp)
                     .coerceIn(-48f, 48f),
+                dockToTopEdge = prefs[Keys.DOCK_TO_TOP_EDGE] ?: defaults.dockToTopEdge,
                 cornerRadiusDp = (prefs[Keys.CORNER_RADIUS_DP] ?: defaults.cornerRadiusDp)
-                    .coerceIn(2f, 28f),
+                    .coerceIn(0f, 28f),
+                perCornerRadiusEnabled = prefs[Keys.PER_CORNER_RADIUS_ENABLED]
+                    ?: defaults.perCornerRadiusEnabled,
+                topStartCornerDp = (prefs[Keys.TOP_START_CORNER_DP] ?: defaults.topStartCornerDp)
+                    .coerceIn(0f, 28f),
+                topEndCornerDp = (prefs[Keys.TOP_END_CORNER_DP] ?: defaults.topEndCornerDp)
+                    .coerceIn(0f, 28f),
+                bottomStartCornerDp = (prefs[Keys.BOTTOM_START_CORNER_DP] ?: defaults.bottomStartCornerDp)
+                    .coerceIn(0f, 28f),
+                bottomEndCornerDp = (prefs[Keys.BOTTOM_END_CORNER_DP] ?: defaults.bottomEndCornerDp)
+                    .coerceIn(0f, 28f),
                 backgroundColorArgb = prefs[Keys.BACKGROUND_COLOR_ARGB] ?: defaults.backgroundColorArgb,
                 accentColorArgb = prefs[Keys.ACCENT_COLOR_ARGB] ?: defaults.accentColorArgb,
                 dynamicColorMode = migrateColorMode(prefs[Keys.DYNAMIC_COLOR_MODE])
@@ -202,16 +219,28 @@ class SettingsRepository(private val context: Context) {
         collapsedHeightDp: Float,
         verticalOffsetDp: Float,
         horizontalOffsetDp: Float,
+        dockToTopEdge: Boolean,
         cornerRadiusDp: Float,
+        perCornerRadiusEnabled: Boolean,
+        topStartCornerDp: Float,
+        topEndCornerDp: Float,
+        bottomStartCornerDp: Float,
+        bottomEndCornerDp: Float,
         iconSizeDp: Float,
     ) {
         context.statusIslandDataStore.edit { prefs ->
-            val maxCorner = (collapsedHeightDp.coerceIn(24f, 56f) / 2f).coerceAtLeast(2f)
+            val maxCorner = (collapsedHeightDp.coerceIn(24f, 56f) / 2f).coerceAtLeast(4f)
             prefs[Keys.COLLAPSED_WIDTH_DP] = collapsedWidthDp.coerceIn(84f, 300f)
             prefs[Keys.COLLAPSED_HEIGHT_DP] = collapsedHeightDp.coerceIn(24f, 56f)
             prefs[Keys.VERTICAL_OFFSET_DP] = verticalOffsetDp.coerceIn(-12f, 64f)
             prefs[Keys.HORIZONTAL_OFFSET_DP] = horizontalOffsetDp.coerceIn(-48f, 48f)
-            prefs[Keys.CORNER_RADIUS_DP] = cornerRadiusDp.coerceIn(2f, maxCorner)
+            prefs[Keys.DOCK_TO_TOP_EDGE] = dockToTopEdge
+            prefs[Keys.CORNER_RADIUS_DP] = cornerRadiusDp.coerceIn(0f, maxCorner)
+            prefs[Keys.PER_CORNER_RADIUS_ENABLED] = perCornerRadiusEnabled
+            prefs[Keys.TOP_START_CORNER_DP] = topStartCornerDp.coerceIn(0f, maxCorner)
+            prefs[Keys.TOP_END_CORNER_DP] = topEndCornerDp.coerceIn(0f, maxCorner)
+            prefs[Keys.BOTTOM_START_CORNER_DP] = bottomStartCornerDp.coerceIn(0f, maxCorner)
+            prefs[Keys.BOTTOM_END_CORNER_DP] = bottomEndCornerDp.coerceIn(0f, maxCorner)
             prefs[Keys.ICON_SIZE_DP] = iconSizeDp.coerceIn(12f, 28f)
         }
     }

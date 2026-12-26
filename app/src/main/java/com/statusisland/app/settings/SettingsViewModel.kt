@@ -128,7 +128,13 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
             collapsedHeightDp = draft.collapsedHeightDp,
             verticalOffsetDp = draft.verticalOffsetDp,
             horizontalOffsetDp = draft.horizontalOffsetDp,
+            dockToTopEdge = draft.dockToTopEdge,
             cornerRadiusDp = draft.cornerRadiusDp,
+            perCornerRadiusEnabled = draft.perCornerRadiusEnabled,
+            topStartCornerDp = draft.topStartCornerDp,
+            topEndCornerDp = draft.topEndCornerDp,
+            bottomStartCornerDp = draft.bottomStartCornerDp,
+            bottomEndCornerDp = draft.bottomEndCornerDp,
             iconSizeDp = draft.iconSizeDp,
         )
         repo.applyMotion(
@@ -163,7 +169,13 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
         collapsedHeightDp: Float,
         verticalOffsetDp: Float,
         horizontalOffsetDp: Float,
+        dockToTopEdge: Boolean,
         cornerRadiusDp: Float,
+        perCornerRadiusEnabled: Boolean,
+        topStartCornerDp: Float,
+        topEndCornerDp: Float,
+        bottomStartCornerDp: Float,
+        bottomEndCornerDp: Float,
         iconSizeDp: Float,
     ) = viewModelScope.launch {
         repo.applyGeometry(
@@ -171,7 +183,13 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
             collapsedHeightDp = collapsedHeightDp,
             verticalOffsetDp = verticalOffsetDp,
             horizontalOffsetDp = horizontalOffsetDp,
+            dockToTopEdge = dockToTopEdge,
             cornerRadiusDp = cornerRadiusDp,
+            perCornerRadiusEnabled = perCornerRadiusEnabled,
+            topStartCornerDp = topStartCornerDp,
+            topEndCornerDp = topEndCornerDp,
+            bottomStartCornerDp = bottomStartCornerDp,
+            bottomEndCornerDp = bottomEndCornerDp,
             iconSizeDp = iconSizeDp,
         )
         graph.liveDraftOverride.value = null

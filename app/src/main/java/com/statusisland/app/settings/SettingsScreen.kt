@@ -4,6 +4,7 @@ import android.app.Activity
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -46,6 +47,7 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.FlashlightOn
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.LocationOn
@@ -55,8 +57,13 @@ import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.Straighten
+import androidx.compose.material.icons.rounded.SwipeVertical
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.TouchApp
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material.icons.rounded.WbSunny
 import androidx.compose.material3.AlertDialog
@@ -101,6 +108,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
@@ -129,9 +137,9 @@ import kotlin.math.roundToInt
 
 private enum class SettingsTab(val label: String, val icon: ImageVector) {
     HOME("Inicio", Icons.Rounded.AutoAwesome),
-    STYLE("Estilo", Icons.Rounded.Palette),
-    MOTION("Gesto", Icons.Rounded.TouchApp),
-    MODULES("Módulos", Icons.Rounded.Layers),
+    STYLE("Diseño", Icons.Rounded.Palette),
+    MOTION("Gestos", Icons.Rounded.TouchApp),
+    MODULES("Funciones", Icons.Rounded.Layers),
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -164,6 +172,17 @@ fun StatusSettingsScreen(
     var currentTab by rememberSaveable { mutableStateOf(SettingsTab.HOME) }
     var showMediaFilterDialog by rememberSaveable { mutableStateOf(false) }
     var showNotifFilterDialog by rememberSaveable { mutableStateOf(false) }
+    var showResetAllDialog by rememberSaveable { mutableStateOf(false) }
+
+    // Collapsible card state (first key card per tab starts open for fast orientation)
+    var openPermissionsCard by rememberSaveable { mutableStateOf(true) }
+    var openSystemCard by rememberSaveable { mutableStateOf(false) }
+    var openColorsCard by rememberSaveable { mutableStateOf(true) }
+    var openFinishCard by rememberSaveable { mutableStateOf(false) }
+    var openGeometryCard by rememberSaveable { mutableStateOf(false) }
+    var openAnimationCard by rememberSaveable { mutableStateOf(true) }
+    var openGesturesCard by rememberSaveable { mutableStateOf(false) }
+    var openBehaviorCard by rememberSaveable { mutableStateOf(false) }
 
     // Draft state for Colors (only persisted when user taps Aceptar)
     var draftBgArgb by remember(settings.backgroundColorArgb) { mutableLongStateOf(settings.backgroundColorArgb) }
@@ -176,7 +195,13 @@ fun StatusSettingsScreen(
     var draftHeightDp by remember(settings.collapsedHeightDp) { mutableFloatStateOf(settings.collapsedHeightDp) }
     var draftVerticalDp by remember(settings.verticalOffsetDp) { mutableFloatStateOf(settings.verticalOffsetDp) }
     var draftHorizontalDp by remember(settings.horizontalOffsetDp) { mutableFloatStateOf(settings.horizontalOffsetDp) }
+    var draftDockToTop by remember(settings.dockToTopEdge) { mutableStateOf(settings.dockToTopEdge) }
     var draftCornerDp by remember(settings.cornerRadiusDp) { mutableFloatStateOf(settings.cornerRadiusDp) }
+    var draftPerCorner by remember(settings.perCornerRadiusEnabled) { mutableStateOf(settings.perCornerRadiusEnabled) }
+    var draftTopStartCornerDp by remember(settings.topStartCornerDp) { mutableFloatStateOf(settings.topStartCornerDp) }
+    var draftTopEndCornerDp by remember(settings.topEndCornerDp) { mutableFloatStateOf(settings.topEndCornerDp) }
+    var draftBottomStartCornerDp by remember(settings.bottomStartCornerDp) { mutableFloatStateOf(settings.bottomStartCornerDp) }
+    var draftBottomEndCornerDp by remember(settings.bottomEndCornerDp) { mutableFloatStateOf(settings.bottomEndCornerDp) }
     var draftIconDp by remember(settings.iconSizeDp) { mutableFloatStateOf(settings.iconSizeDp) }
 
     // Draft state for Motion & Behavior (persisted on Aceptar)
@@ -209,7 +234,13 @@ fun StatusSettingsScreen(
         collapsedHeightDp = draftHeightDp,
         verticalOffsetDp = draftVerticalDp,
         horizontalOffsetDp = draftHorizontalDp,
+        dockToTopEdge = draftDockToTop,
         cornerRadiusDp = draftCornerDp,
+        perCornerRadiusEnabled = draftPerCorner,
+        topStartCornerDp = draftTopStartCornerDp,
+        topEndCornerDp = draftTopEndCornerDp,
+        bottomStartCornerDp = draftBottomStartCornerDp,
+        bottomEndCornerDp = draftBottomEndCornerDp,
         iconSizeDp = draftIconDp,
         eventDisplayDurationMs = draftEventDurationMs,
         expansionStyle = draftExpansionStyle,
@@ -234,7 +265,13 @@ fun StatusSettingsScreen(
         draftHeightDp != settings.collapsedHeightDp ||
         draftVerticalDp != settings.verticalOffsetDp ||
         draftHorizontalDp != settings.horizontalOffsetDp ||
+        draftDockToTop != settings.dockToTopEdge ||
         draftCornerDp != settings.cornerRadiusDp ||
+        draftPerCorner != settings.perCornerRadiusEnabled ||
+        draftTopStartCornerDp != settings.topStartCornerDp ||
+        draftTopEndCornerDp != settings.topEndCornerDp ||
+        draftBottomStartCornerDp != settings.bottomStartCornerDp ||
+        draftBottomEndCornerDp != settings.bottomEndCornerDp ||
         draftIconDp != settings.iconSizeDp
 
     val expansionAnimDirty = draftExpansionStyle != settings.expansionStyle ||
@@ -270,7 +307,13 @@ fun StatusSettingsScreen(
         draftHeightDp = settings.collapsedHeightDp
         draftVerticalDp = settings.verticalOffsetDp
         draftHorizontalDp = settings.horizontalOffsetDp
+        draftDockToTop = settings.dockToTopEdge
         draftCornerDp = settings.cornerRadiusDp
+        draftPerCorner = settings.perCornerRadiusEnabled
+        draftTopStartCornerDp = settings.topStartCornerDp
+        draftTopEndCornerDp = settings.topEndCornerDp
+        draftBottomStartCornerDp = settings.bottomStartCornerDp
+        draftBottomEndCornerDp = settings.bottomEndCornerDp
         draftIconDp = settings.iconSizeDp
     }
 
@@ -387,6 +430,39 @@ fun StatusSettingsScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
+                }
+            },
+        )
+    }
+
+    if (showResetAllDialog) {
+        AlertDialog(
+            onDismissRequest = { showResetAllDialog = false },
+            icon = {
+                Icon(
+                    imageVector = Icons.Rounded.RestartAlt,
+                    contentDescription = null,
+                    tint = Color(0xFFF59E0B),
+                )
+            },
+            title = { Text("¿Volver a los ajustes iniciales?") },
+            text = {
+                Text("Se borrarán tus colores, tamaños, gestos y preferencias guardadas. Tendrás que volver a personalizar la isla si lo deseas.")
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        viewModel.clearLiveDraft()
+                        viewModel.resetDefaults()
+                        showResetAllDialog = false
+                    },
+                ) {
+                    Text("Sí, restablecer")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showResetAllDialog = false }) {
+                    Text("Cancelar")
                 }
             },
         )
@@ -568,37 +644,72 @@ fun StatusSettingsScreen(
                     }
 
                     item(key = "permissions_card", contentType = "card") {
-                        PermissionsSectionCard(
-                            perms = perms,
-                            showPhoneState = settings.isFeatureEnabled(FeatureId.CALLS),
-                            showLocation = settings.isFeatureEnabled(FeatureId.WEATHER) && settings.weatherUseGps,
-                            onGrantOverlay = {
-                                context.startActivity(viewModel.graph.permissionManager.overlaySettingsIntent())
+                        val pendingPerms = buildList {
+                            if (!perms.canDrawOverlays) add("overlay")
+                            if (!perms.notificationListenerEnabled) add("notif")
+                            if (settings.dockToTopEdge && !perms.accessibilityOverlayEnabled) add("a11y")
+                            if (settings.isFeatureEnabled(FeatureId.CALLS) && !perms.phoneStateGranted) add("calls")
+                            if (settings.isFeatureEnabled(FeatureId.WEATHER) && settings.weatherUseGps && !perms.locationGranted) add("loc")
+                        }.size
+                        CollapsibleSectionCard(
+                            icon = Icons.Rounded.Shield,
+                            title = "Permisos del teléfono",
+                            summary = if (pendingPerms == 0) {
+                                "Todo listo para funcionar sin interrupciones"
+                            } else {
+                                "Falta activar $pendingPerms permiso(s)"
                             },
-                            onGrantNotifListener = {
-                                context.startActivity(viewModel.graph.permissionManager.notificationListenerSettingsIntent())
-                            },
-                            onRequestPhoneState = onRequestPhoneState,
-                            onRequestLocation = onRequestLocation,
-                        )
+                            badgeText = if (pendingPerms == 0) "Listo" else "$pendingPerms pend.",
+                            badgeColor = if (pendingPerms == 0) Color(0xFF4ADE80) else Color(0xFFF59E0B),
+                            expanded = openPermissionsCard,
+                            onToggle = { openPermissionsCard = !openPermissionsCard },
+                        ) {
+                            PermissionsRowsContent(
+                                perms = perms,
+                                showAccessibility = settings.dockToTopEdge,
+                                showPhoneState = settings.isFeatureEnabled(FeatureId.CALLS),
+                                showLocation = settings.isFeatureEnabled(FeatureId.WEATHER) && settings.weatherUseGps,
+                                onGrantOverlay = {
+                                    context.startActivity(viewModel.graph.permissionManager.overlaySettingsIntent())
+                                },
+                                onGrantNotifListener = {
+                                    context.startActivity(viewModel.graph.permissionManager.notificationListenerSettingsIntent())
+                                },
+                                onGrantAccessibility = {
+                                    context.startActivity(viewModel.graph.permissionManager.accessibilitySettingsIntent())
+                                },
+                                onRequestPhoneState = onRequestPhoneState,
+                                onRequestLocation = onRequestLocation,
+                            )
+                        }
                     }
 
                     item(key = "system_card", contentType = "card") {
-                        SectionCard(title = "Sistema") {
+                        CollapsibleSectionCard(
+                            icon = Icons.Rounded.Settings,
+                            title = "Inicio y mantenimiento",
+                            summary = if (settings.startOnBoot) {
+                                "Se enciende sola al reiniciar el móvil"
+                            } else {
+                                "Inicio automático desactivado"
+                            },
+                            expanded = openSystemCard,
+                            onToggle = { openSystemCard = !openSystemCard },
+                        ) {
                             SwitchSettingRow(
-                                title = "Iniciar al encender el teléfono",
-                                subtitle = "Reactiva la isla automáticamente tras reiniciar",
+                                title = "Iniciar sola al encender el teléfono",
+                                subtitle = "No tendrás que abrir la app cada vez que reinicies",
                                 checked = settings.startOnBoot,
                                 onCheckedChange = viewModel::setStartOnBoot,
                             )
                             HorizontalDivider(color = Color.White.copy(alpha = 0.05f))
                             OutlinedButton(
-                                onClick = viewModel::resetDefaults,
+                                onClick = { showResetAllDialog = true },
                                 modifier = Modifier.fillMaxWidth(),
                             ) {
                                 Icon(Icons.Rounded.RestartAlt, contentDescription = null)
                                 Spacer(modifier = Modifier.width(8.dp))
-                                Text("Restablecer toda la aplicación")
+                                Text("Volver a los ajustes iniciales")
                             }
                         }
                     }
@@ -606,33 +717,52 @@ fun StatusSettingsScreen(
 
                 SettingsTab.STYLE -> {
                     item(key = "colors_card", contentType = "card") {
-                        ColorCustomizationCard(
-                            bgArgb = draftBgArgb,
-                            accentArgb = draftAccentArgb,
-                            transparency = draftTransparency,
-                            dynamicColorMode = draftColorMode,
-                            isDirty = colorsDirty,
-                            onSelectBg = { draftBgArgb = it },
-                            onSelectAccent = { draftAccentArgb = it },
-                            onTransparencyChange = { draftTransparency = it },
-                            onSelectColorMode = { draftColorMode = it },
-                            onDiscard = ::discardColorsDraft,
-                            onApply = {
-                                viewModel.applyColors(
-                                    backgroundArgb = draftBgArgb,
-                                    accentArgb = draftAccentArgb,
-                                    transparency = draftTransparency,
-                                    dynamicColorMode = draftColorMode,
-                                )
-                            },
-                        )
+                        val colorSummary = "${draftColorMode.label} · ${(draftTransparency * 100).roundToInt()}% visible"
+                        CollapsibleSectionCard(
+                            icon = Icons.Rounded.Palette,
+                            title = "Colores y transparencia",
+                            summary = colorSummary,
+                            badgeText = if (colorsDirty) "Sin guardar" else null,
+                            badgeColor = Color(0xFFF59E0B),
+                            expanded = openColorsCard,
+                            onToggle = { openColorsCard = !openColorsCard },
+                        ) {
+                            ColorCustomizationContent(
+                                bgArgb = draftBgArgb,
+                                accentArgb = draftAccentArgb,
+                                transparency = draftTransparency,
+                                dynamicColorMode = draftColorMode,
+                                isDirty = colorsDirty,
+                                onSelectBg = { draftBgArgb = it },
+                                onSelectAccent = { draftAccentArgb = it },
+                                onTransparencyChange = { draftTransparency = it },
+                                onSelectColorMode = { draftColorMode = it },
+                                onDiscard = ::discardColorsDraft,
+                                onApply = {
+                                    viewModel.applyColors(
+                                        backgroundArgb = draftBgArgb,
+                                        accentArgb = draftAccentArgb,
+                                        transparency = draftTransparency,
+                                        dynamicColorMode = draftColorMode,
+                                    )
+                                },
+                            )
+                        }
                     }
 
                     item(key = "style_selector", contentType = "card") {
-                        SectionCard(title = "Acabado de la píldora") {
+                        CollapsibleSectionCard(
+                            icon = Icons.Rounded.AutoAwesome,
+                            title = "Acabado visual",
+                            summary = settings.islandStyle.label,
+                            badgeText = "Al instante",
+                            badgeColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            expanded = openFinishCard,
+                            onToggle = { openFinishCard = !openFinishCard },
+                        ) {
                             SwitchSettingRow(
-                                title = "Borde de progreso",
-                                subtitle = "Muestra un aro animado alrededor de la píldora en carga",
+                                title = "Aro de progreso al cargar",
+                                subtitle = "Dibuja una línea alrededor de la isla mostrando cuánta batería lleva",
                                 checked = settings.showCollapsedProgressRing,
                                 onCheckedChange = viewModel::setShowCollapsedProgressRing,
                             )
@@ -653,52 +783,284 @@ fun StatusSettingsScreen(
                         val defaults = IslandSettings()
                         fun toPx(dp: Float) = (dp * density).roundToInt()
                         val maxCornerDp = (draftHeightDp / 2f).coerceAtLeast(4f)
-                        val displayCornerDp = draftCornerDp.coerceIn(2f, maxCornerDp)
+                        val displayCornerDp = draftCornerDp.coerceIn(0f, maxCornerDp)
+                        val displayTopStart = draftTopStartCornerDp.coerceIn(0f, maxCornerDp)
+                        val displayTopEnd = draftTopEndCornerDp.coerceIn(0f, maxCornerDp)
+                        val displayBottomStart = draftBottomStartCornerDp.coerceIn(0f, maxCornerDp)
+                        val displayBottomEnd = draftBottomEndCornerDp.coerceIn(0f, maxCornerDp)
+                        val positionSummary = buildString {
+                            append(if (draftDockToTop) "Pegada arriba" else "Flotante")
+                            append(" · ")
+                            append(if (draftPerCorner) "Esquinas propias" else "Redondez ${toPx(displayCornerDp)} px")
+                        }
 
-                        SectionCard(title = "Geometría y alineación") {
+                        CollapsibleSectionCard(
+                            icon = Icons.Rounded.Straighten,
+                            title = "Tamaño, posición y esquinas",
+                            summary = positionSummary,
+                            badgeText = if (geometryDirty) "Sin guardar" else null,
+                            badgeColor = Color(0xFFF59E0B),
+                            expanded = openGeometryCard,
+                            onToggle = { openGeometryCard = !openGeometryCard },
+                        ) {
+                            SwitchSettingRow(
+                                title = "Pegar al borde de arriba",
+                                subtitle = "Ideal si tu cámara sale del borde superior. La isla se une al borde y queda recta arriba y redonda abajo.",
+                                checked = draftDockToTop,
+                                onCheckedChange = { enableDock ->
+                                    draftDockToTop = enableDock
+                                    if (enableDock) {
+                                        draftPerCorner = true
+                                        draftTopStartCornerDp = 0f
+                                        draftTopEndCornerDp = 0f
+                                        draftBottomStartCornerDp = maxCornerDp
+                                        draftBottomEndCornerDp = maxCornerDp
+                                    } else {
+                                        draftPerCorner = false
+                                        draftCornerDp = maxCornerDp
+                                        draftTopStartCornerDp = maxCornerDp
+                                        draftTopEndCornerDp = maxCornerDp
+                                        draftBottomStartCornerDp = maxCornerDp
+                                        draftBottomEndCornerDp = maxCornerDp
+                                    }
+                                },
+                            )
+                            AnimatedVisibility(
+                                visible = draftDockToTop,
+                                enter = expandVertically(tween(200)) + fadeIn(tween(160)),
+                                exit = shrinkVertically(tween(160)) + fadeOut(tween(120)),
+                            ) {
+                                val a11yReady = perms.accessibilityOverlayEnabled
+                                val statusColor = if (a11yReady) Color(0xFF4ADE80) else Color(0xFFF59E0B)
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(top = 6.dp)
+                                        .clip(RoundedCornerShape(16.dp))
+                                        .background(statusColor.copy(alpha = 0.08f))
+                                        .border(
+                                            width = 0.75.dp,
+                                            color = statusColor.copy(alpha = 0.28f),
+                                            shape = RoundedCornerShape(16.dp),
+                                        )
+                                        .padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = if (a11yReady) {
+                                                Icons.Rounded.CheckCircle
+                                            } else {
+                                                Icons.Rounded.WarningAmber
+                                            },
+                                            contentDescription = null,
+                                            tint = statusColor,
+                                            modifier = Modifier.size(18.dp),
+                                        )
+                                        Text(
+                                            text = if (a11yReady) {
+                                                "¡Listo! Queda por encima de los iconos"
+                                            } else {
+                                                "Un paso extra para que funcione arriba"
+                                            },
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                        )
+                                    }
+                                    Text(
+                                        text = if (a11yReady) {
+                                            "La isla se ve encima de la hora, batería y avisos de música de arriba, y responde perfectamente al tocarla. No lee tu pantalla."
+                                        } else {
+                                            "Sin activar este permiso opcional, los iconos de arriba tapan la isla y no te dejan tocarla. Solo sirve para colocarla encima: no lee tu pantalla ni tus datos."
+                                        },
+                                        fontSize = 11.sp,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                    if (!a11yReady) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        ) {
+                                            Button(
+                                                onClick = {
+                                                    context.startActivity(
+                                                        viewModel.graph.permissionManager.accessibilitySettingsIntent(),
+                                                    )
+                                                },
+                                                modifier = Modifier.weight(1f),
+                                            ) {
+                                                Text("Activar permiso", fontSize = 11.sp)
+                                            }
+                                            OutlinedButton(
+                                                onClick = {
+                                                    context.startActivity(
+                                                        viewModel.graph.permissionManager.appInfoSettingsIntent(),
+                                                    )
+                                                },
+                                            ) {
+                                                Text("Info app", fontSize = 11.sp)
+                                            }
+                                        }
+                                        Text(
+                                            text = "Si te aparece bloqueado por venir fuera de Play Store: toca Info app → menú ⋮ arriba → Permitir ajustes restringidos.",
+                                            fontSize = 10.sp,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.80f),
+                                        )
+                                    }
+                                }
+                            }
+                            HorizontalDivider(color = Color.White.copy(alpha = 0.06f))
                             SliderSettingRow(
-                                title = "Ancho contraído",
+                                title = "Ancho de la píldora",
                                 valueLabel = "${toPx(draftWidthDp)} px",
                                 value = draftWidthDp,
                                 valueRange = 84f..300f,
                                 onValueChange = { draftWidthDp = it },
                             )
                             SliderSettingRow(
-                                title = "Alto contraído",
+                                title = "Alto de la píldora",
                                 valueLabel = "${toPx(draftHeightDp)} px",
                                 value = draftHeightDp,
                                 valueRange = 24f..56f,
                                 onValueChange = { newHeight ->
                                     draftHeightDp = newHeight
                                     val newMaxCorner = (newHeight / 2f).coerceAtLeast(4f)
-                                    if (draftCornerDp > newMaxCorner) {
-                                        draftCornerDp = newMaxCorner
-                                    }
+                                    if (draftCornerDp > newMaxCorner) draftCornerDp = newMaxCorner
+                                    if (draftTopStartCornerDp > newMaxCorner) draftTopStartCornerDp = newMaxCorner
+                                    if (draftTopEndCornerDp > newMaxCorner) draftTopEndCornerDp = newMaxCorner
+                                    if (draftBottomStartCornerDp > newMaxCorner) draftBottomStartCornerDp = newMaxCorner
+                                    if (draftBottomEndCornerDp > newMaxCorner) draftBottomEndCornerDp = newMaxCorner
                                 },
                             )
+                            if (!draftDockToTop) {
+                                SliderSettingRow(
+                                    title = "Distancia desde arriba",
+                                    valueLabel = "${toPx(draftVerticalDp)} px",
+                                    value = draftVerticalDp,
+                                    valueRange = -12f..64f,
+                                    onValueChange = { draftVerticalDp = it },
+                                )
+                            }
                             SliderSettingRow(
-                                title = "Posición vertical",
-                                valueLabel = "${toPx(draftVerticalDp)} px",
-                                value = draftVerticalDp,
-                                valueRange = -12f..64f,
-                                onValueChange = { draftVerticalDp = it },
-                            )
-                            SliderSettingRow(
-                                title = "Ajuste horizontal",
+                                title = "Mover izquierda / derecha",
                                 valueLabel = "${toPx(draftHorizontalDp)} px",
                                 value = draftHorizontalDp,
                                 valueRange = -48f..48f,
                                 onValueChange = { draftHorizontalDp = it },
                             )
-                            SliderSettingRow(
-                                title = "Redondez de esquinas",
-                                valueLabel = "${toPx(displayCornerDp)} px",
-                                value = displayCornerDp,
-                                valueRange = 2f..maxCornerDp,
-                                onValueChange = { draftCornerDp = it.coerceIn(2f, maxCornerDp) },
+                            HorizontalDivider(color = Color.White.copy(alpha = 0.06f))
+                            if (!draftPerCorner) {
+                                SliderSettingRow(
+                                    title = "Qué tan redonda es",
+                                    valueLabel = "${toPx(displayCornerDp)} px",
+                                    value = displayCornerDp,
+                                    valueRange = 0f..maxCornerDp,
+                                    onValueChange = { draftCornerDp = it.coerceIn(0f, maxCornerDp) },
+                                )
+                            }
+                            SwitchSettingRow(
+                                title = "Ajustar cada esquina por separado",
+                                subtitle = "Útil para dejar la parte de arriba recta (tipo gota) o toda redonda (cápsula)",
+                                checked = draftPerCorner,
+                                onCheckedChange = { enablePerCorner ->
+                                    if (enablePerCorner && !draftPerCorner) {
+                                        draftTopStartCornerDp = displayCornerDp
+                                        draftTopEndCornerDp = displayCornerDp
+                                        draftBottomStartCornerDp = displayCornerDp
+                                        draftBottomEndCornerDp = displayCornerDp
+                                    }
+                                    draftPerCorner = enablePerCorner
+                                },
                             )
+                            AnimatedVisibility(
+                                visible = draftPerCorner,
+                                enter = expandVertically(tween(200)) + fadeIn(tween(160)),
+                                exit = shrinkVertically(tween(160)) + fadeOut(tween(120)),
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(16.dp))
+                                        .background(Color.White.copy(alpha = 0.035f))
+                                        .border(
+                                            width = 0.75.dp,
+                                            color = Color.White.copy(alpha = 0.06f),
+                                            shape = RoundedCornerShape(16.dp),
+                                        )
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        val isNotchPreset = displayTopStart == 0f && displayTopEnd == 0f &&
+                                            displayBottomStart >= maxCornerDp - 0.5f &&
+                                            displayBottomEnd >= maxCornerDp - 0.5f
+                                        val isCapsulePreset = displayTopStart >= maxCornerDp - 0.5f &&
+                                            displayTopEnd >= maxCornerDp - 0.5f &&
+                                            displayBottomStart >= maxCornerDp - 0.5f &&
+                                            displayBottomEnd >= maxCornerDp - 0.5f
+                                        CornerPresetChip(
+                                            label = "Tipo gota",
+                                            selected = isNotchPreset,
+                                            onClick = {
+                                                draftTopStartCornerDp = 0f
+                                                draftTopEndCornerDp = 0f
+                                                draftBottomStartCornerDp = maxCornerDp
+                                                draftBottomEndCornerDp = maxCornerDp
+                                            },
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        CornerPresetChip(
+                                            label = "Cápsula",
+                                            selected = isCapsulePreset,
+                                            onClick = {
+                                                draftTopStartCornerDp = maxCornerDp
+                                                draftTopEndCornerDp = maxCornerDp
+                                                draftBottomStartCornerDp = maxCornerDp
+                                                draftBottomEndCornerDp = maxCornerDp
+                                            },
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                    }
+                                    SliderSettingRow(
+                                        title = "Arriba izquierda",
+                                        valueLabel = "${toPx(displayTopStart)} px",
+                                        value = displayTopStart,
+                                        valueRange = 0f..maxCornerDp,
+                                        onValueChange = { draftTopStartCornerDp = it.coerceIn(0f, maxCornerDp) },
+                                    )
+                                    SliderSettingRow(
+                                        title = "Arriba derecha",
+                                        valueLabel = "${toPx(displayTopEnd)} px",
+                                        value = displayTopEnd,
+                                        valueRange = 0f..maxCornerDp,
+                                        onValueChange = { draftTopEndCornerDp = it.coerceIn(0f, maxCornerDp) },
+                                    )
+                                    SliderSettingRow(
+                                        title = "Abajo izquierda",
+                                        valueLabel = "${toPx(displayBottomStart)} px",
+                                        value = displayBottomStart,
+                                        valueRange = 0f..maxCornerDp,
+                                        onValueChange = { draftBottomStartCornerDp = it.coerceIn(0f, maxCornerDp) },
+                                    )
+                                    SliderSettingRow(
+                                        title = "Abajo derecha",
+                                        valueLabel = "${toPx(displayBottomEnd)} px",
+                                        value = displayBottomEnd,
+                                        valueRange = 0f..maxCornerDp,
+                                        onValueChange = { draftBottomEndCornerDp = it.coerceIn(0f, maxCornerDp) },
+                                    )
+                                }
+                            }
+                            HorizontalDivider(color = Color.White.copy(alpha = 0.06f))
                             SliderSettingRow(
-                                title = "Tamaño de iconos",
+                                title = "Tamaño de los iconos",
                                 valueLabel = "${toPx(draftIconDp)} px",
                                 value = draftIconDp,
                                 valueRange = 12f..28f,
@@ -706,8 +1068,8 @@ fun StatusSettingsScreen(
                             )
                             DraftActionBar(
                                 isDirty = geometryDirty,
-                                applyLabel = "Aceptar",
-                                factoryResetLabel = "Restablecer valores de fábrica",
+                                applyLabel = "Guardar",
+                                factoryResetLabel = "Restablecer valores iniciales",
                                 onDiscard = ::discardGeometryDraft,
                                 onApply = {
                                     viewModel.applyGeometry(
@@ -715,7 +1077,13 @@ fun StatusSettingsScreen(
                                         collapsedHeightDp = draftHeightDp,
                                         verticalOffsetDp = draftVerticalDp,
                                         horizontalOffsetDp = draftHorizontalDp,
+                                        dockToTopEdge = draftDockToTop,
                                         cornerRadiusDp = draftCornerDp,
+                                        perCornerRadiusEnabled = draftPerCorner,
+                                        topStartCornerDp = draftTopStartCornerDp,
+                                        topEndCornerDp = draftTopEndCornerDp,
+                                        bottomStartCornerDp = draftBottomStartCornerDp,
+                                        bottomEndCornerDp = draftBottomEndCornerDp,
                                         iconSizeDp = draftIconDp,
                                     )
                                 },
@@ -724,7 +1092,13 @@ fun StatusSettingsScreen(
                                     draftHeightDp = defaults.collapsedHeightDp
                                     draftVerticalDp = defaults.verticalOffsetDp
                                     draftHorizontalDp = defaults.horizontalOffsetDp
+                                    draftDockToTop = defaults.dockToTopEdge
                                     draftCornerDp = defaults.cornerRadiusDp
+                                    draftPerCorner = defaults.perCornerRadiusEnabled
+                                    draftTopStartCornerDp = defaults.topStartCornerDp
+                                    draftTopEndCornerDp = defaults.topEndCornerDp
+                                    draftBottomStartCornerDp = defaults.bottomStartCornerDp
+                                    draftBottomEndCornerDp = defaults.bottomEndCornerDp
                                     draftIconDp = defaults.iconSizeDp
                                 },
                             )
@@ -753,7 +1127,21 @@ fun StatusSettingsScreen(
                             }
                         }
 
-                        SectionCard(title = "Animación de expansión") {
+                        val speedFeel = when {
+                            previewSettings.effectiveExpandDurationMs <= 210 -> "muy rápida"
+                            previewSettings.effectiveExpandDurationMs <= 340 -> "equilibrada"
+                            else -> "pausada"
+                        }
+
+                        CollapsibleSectionCard(
+                            icon = Icons.Rounded.AutoAwesome,
+                            title = "Cómo se abre y cierra",
+                            summary = "${draftExpansionStyle.label} · $speedFeel",
+                            badgeText = if (expansionAnimDirty) "Sin guardar" else null,
+                            badgeColor = Color(0xFFF59E0B),
+                            expanded = openAnimationCard,
+                            onToggle = { openAnimationCard = !openAnimationCard },
+                        ) {
                             IslandExpansionStyle.entries.forEach { style ->
                                 SelectableOptionRow(
                                     title = style.label,
@@ -765,8 +1153,8 @@ fun StatusSettingsScreen(
                             }
                             HorizontalDivider(color = Color.White.copy(alpha = 0.06f))
                             SliderSettingRow(
-                                title = "Duración base",
-                                valueLabel = "$draftAnimDurationMs ms",
+                                title = "Suavidad del movimiento",
+                                valueLabel = "%.2f s".format(draftAnimDurationMs / 1000f),
                                 value = draftAnimDurationMs.toFloat(),
                                 valueRange = 150f..650f,
                                 onValueChange = { draftAnimDurationMs = it.roundToInt() },
@@ -777,7 +1165,6 @@ fun StatusSettingsScreen(
                                 value = draftAnimSpeed,
                                 valueRange = 0.5f..2.0f,
                                 onValueChange = {
-                                    // Snap to clean 0.1× steps so speed values are crisp and real
                                     draftAnimSpeed = ((it * 10f).roundToInt() / 10f).coerceIn(0.5f, 2.0f)
                                 },
                             )
@@ -791,7 +1178,10 @@ fun StatusSettingsScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                             ) {
                                 Text(
-                                    text = "Expansión ${previewSettings.effectiveExpandDurationMs} ms · Contracción ${previewSettings.effectiveCollapseDurationMs} ms",
+                                    text = "Abre en %.2f s · Cierra en %.2f s".format(
+                                        previewSettings.effectiveExpandDurationMs / 1000f,
+                                        previewSettings.effectiveCollapseDurationMs / 1000f,
+                                    ),
                                     fontSize = 11.sp,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.weight(1f),
@@ -810,8 +1200,8 @@ fun StatusSettingsScreen(
                             }
                             DraftActionBar(
                                 isDirty = expansionAnimDirty,
-                                applyLabel = "Aceptar",
-                                factoryResetLabel = "Restablecer valores de fábrica",
+                                applyLabel = "Guardar",
+                                factoryResetLabel = "Restablecer valores iniciales",
                                 onDiscard = ::discardExpansionAnimDraft,
                                 onApply = {
                                     viewModel.applyExpansionAnimation(
@@ -830,30 +1220,43 @@ fun StatusSettingsScreen(
                     }
 
                     item(key = "gestures_card", contentType = "card") {
-                        SectionCard(title = "Gestos de la isla") {
+                        val activeGestures = listOf(
+                            draftSwipeDownQuickAccess,
+                            draftSwipeUpToHide,
+                            draftSwipeSidesToSwitch,
+                        ).count { it }
+                        CollapsibleSectionCard(
+                            icon = Icons.Rounded.SwipeVertical,
+                            title = "Gestos al deslizar",
+                            summary = "$activeGestures de 3 gestos activados",
+                            badgeText = if (gesturesDirty) "Sin guardar" else null,
+                            badgeColor = Color(0xFFF59E0B),
+                            expanded = openGesturesCard,
+                            onToggle = { openGesturesCard = !openGesturesCard },
+                        ) {
                             SwitchSettingRow(
-                                title = "Deslizar abajo · Accesos rápidos",
-                                subtitle = "En la píldora contraída, desliza hacia abajo para abrir la pila con apps activas y accesos rápidos (linterna, grabadora, reloj y volumen).",
+                                title = "Deslizar hacia abajo",
+                                subtitle = "Abre todas tus actividades abiertas y botones rápidos (linterna, grabadora, reloj y volumen).",
                                 checked = draftSwipeDownQuickAccess,
                                 onCheckedChange = { draftSwipeDownQuickAccess = it },
                             )
                             HorizontalDivider(color = Color.White.copy(alpha = 0.05f))
                             SwitchSettingRow(
-                                title = "Deslizar arriba · Ocultar isla",
-                                subtitle = "En la píldora contraída, desliza hacia arriba para esconder la isla por completo (no volverá a aparecer hasta un nuevo evento o al reactivarla). Si está expandida, primero la contrae.",
+                                title = "Deslizar hacia arriba",
+                                subtitle = "Si está abierta, la cierra. Si ya está pequeña, la oculta hasta que pase algo nuevo.",
                                 checked = draftSwipeUpToHide,
                                 onCheckedChange = { draftSwipeUpToHide = it },
                             )
                             HorizontalDivider(color = Color.White.copy(alpha = 0.05f))
                             SwitchSettingRow(
-                                title = "Deslizar a los lados · Cambiar de isla",
-                                subtitle = "Cuando hay dos o más apps activas, desliza a la izquierda o derecha para alternar entre ellas.",
+                                title = "Deslizar a los lados",
+                                subtitle = "Cambia entre tus apps activas cuando hay más de una abierta a la vez.",
                                 checked = draftSwipeSidesToSwitch,
                                 onCheckedChange = { draftSwipeSidesToSwitch = it },
                             )
                             DraftActionBar(
                                 isDirty = gesturesDirty,
-                                applyLabel = "Aceptar",
+                                applyLabel = "Guardar",
                                 onDiscard = ::discardGesturesDraft,
                                 onApply = {
                                     viewModel.applyGestures(
@@ -868,9 +1271,22 @@ fun StatusSettingsScreen(
 
                     item(key = "timing_behavior", contentType = "card") {
                         val defaults = IslandSettings()
-                        SectionCard(title = "Comportamiento") {
+                        val behaviorSummary = if (draftAutoCollapse) {
+                            "Se cierra sola en %.1f s".format(draftAutoCollapseDelayMs / 1000f)
+                        } else {
+                            "Solo se cierra cuando tú la tocas"
+                        }
+                        CollapsibleSectionCard(
+                            icon = Icons.Rounded.Tune,
+                            title = "Reglas automáticas",
+                            summary = behaviorSummary,
+                            badgeText = if (behaviorDirty) "Sin guardar" else null,
+                            badgeColor = Color(0xFFF59E0B),
+                            expanded = openBehaviorCard,
+                            onToggle = { openBehaviorCard = !openBehaviorCard },
+                        ) {
                             SliderSettingRow(
-                                title = "Duración de avisos breves",
+                                title = "Tiempo visible de avisos cortos",
                                 valueLabel = "%.1f s".format(draftEventDurationMs / 1000f),
                                 value = draftEventDurationMs.toFloat(),
                                 valueRange = 2000f..12000f,
@@ -878,14 +1294,14 @@ fun StatusSettingsScreen(
                             )
                             HorizontalDivider(color = Color.White.copy(alpha = 0.06f))
                             SwitchSettingRow(
-                                title = "Contracción automática",
-                                subtitle = "Cierra la isla expandida tras un tiempo sin tocarla",
+                                title = "Cerrar sola si no la usas",
+                                subtitle = "Vuelve a hacerse pequeña automáticamente después de unos segundos",
                                 checked = draftAutoCollapse,
                                 onCheckedChange = { draftAutoCollapse = it },
                             )
                             if (draftAutoCollapse) {
                                 SliderSettingRow(
-                                    title = "Tiempo para contraer",
+                                    title = "Esperar antes de cerrar",
                                     valueLabel = "%.1f s".format(draftAutoCollapseDelayMs / 1000f),
                                     value = draftAutoCollapseDelayMs.toFloat(),
                                     valueRange = 2500f..20000f,
@@ -894,26 +1310,26 @@ fun StatusSettingsScreen(
                             }
                             SwitchSettingRow(
                                 title = "Cerrar al tocar fuera",
-                                subtitle = "Un toque fuera de la isla expandida la recoge",
+                                subtitle = "Al tocar cualquier parte de la pantalla fuera de la isla, se recoge",
                                 checked = draftTapOutside,
                                 onCheckedChange = { draftTapOutside = it },
                             )
                             SwitchSettingRow(
-                                title = "Ocultar en modo horizontal",
-                                subtitle = "Desaparece automáticamente al ver videos o jugar",
+                                title = "Esconder al girar el teléfono",
+                                subtitle = "Se oculta sola cuando ves videos o juegas en horizontal",
                                 checked = draftHideLandscape,
                                 onCheckedChange = { draftHideLandscape = it },
                             )
                             SwitchSettingRow(
-                                title = "Mostrar en reposo",
-                                subtitle = "Mantiene visible una píldora mínima aunque no haya actividad",
+                                title = "Mantener píldora visible sin avisos",
+                                subtitle = "Muestra siempre una cápsula discreta aunque no esté sonando ni ocurriendo nada",
                                 checked = draftShowWhenIdle,
                                 onCheckedChange = { draftShowWhenIdle = it },
                             )
                             DraftActionBar(
                                 isDirty = behaviorDirty,
-                                applyLabel = "Aceptar",
-                                factoryResetLabel = "Restablecer valores de fábrica",
+                                applyLabel = "Guardar",
+                                factoryResetLabel = "Restablecer valores iniciales",
                                 onDiscard = ::discardBehaviorDraft,
                                 onApply = {
                                     viewModel.applyBehavior(
@@ -942,7 +1358,12 @@ fun StatusSettingsScreen(
                     item(key = "modules_list", contentType = "card") {
                         val mediaBlocked = settings.excludedMediaPackages.size
                         val notifBlocked = settings.excludedNotificationPackages.size
-                        SectionCard(title = "Funciones activas") {
+                        SectionCard(title = "Qué quieres ver en la isla") {
+                            Text(
+                                text = "Activa solo lo que uses. Si una función tiene más opciones, aparecerán justo debajo al encenderla.",
+                                fontSize = 12.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
                             FeatureId.entries.forEachIndexed { index, feature ->
                                 if (index > 0) {
                                     HorizontalDivider(color = Color.White.copy(alpha = 0.05f))
@@ -1029,8 +1450,8 @@ fun StatusSettingsScreen(
                                                         )
                                                         HorizontalDivider(color = Color.White.copy(alpha = 0.05f))
                                                         SwitchSettingRow(
-                                                            title = "Mostrar título en píldora",
-                                                            subtitle = "Enseña el nombre de lo que se reproduce cuando está contraída",
+                                                            title = "Mostrar nombre de la canción",
+                                                            subtitle = "Enseña el título mientras la isla está pequeña",
                                                             checked = settings.showMediaTitleInCollapsed,
                                                             onCheckedChange = viewModel::setShowMediaTitleInCollapsed,
                                                         )
@@ -1060,15 +1481,15 @@ fun StatusSettingsScreen(
                                                     }
 
                                                     FeatureId.BATTERY -> SwitchSettingRow(
-                                                        title = "Mantener visible al cargar",
-                                                        subtitle = "Activada: fija hasta desconectar o cerrar con X. Desactivada: solo unos segundos.",
+                                                        title = "Dejarla fija mientras carga",
+                                                        subtitle = "Encendida: sigue visible hasta desconectar o cerrarla. Apagada: solo avisa unos segundos.",
                                                         checked = settings.showChargingPulse,
                                                         onCheckedChange = viewModel::setShowChargingPulse,
                                                     )
 
                                                     FeatureId.VOLUME -> SwitchSettingRow(
-                                                        title = "Isla al cambiar volumen",
-                                                        subtitle = "Control rápido multimedia al usar botones físicos",
+                                                        title = "Mostrar al subir o bajar volumen",
+                                                        subtitle = "Aparece un control rápido al usar los botones laterales",
                                                         checked = settings.showVolumeOverlayOnChange,
                                                         onCheckedChange = viewModel::setShowVolumeOverlayOnChange,
                                                     )
@@ -1643,6 +2064,32 @@ private fun WeatherInlineOptions(
 }
 
 @Composable
+private fun CornerPresetChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val primary = MaterialTheme.colorScheme.primary
+    val onPrimary = MaterialTheme.colorScheme.onPrimary
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (selected) primary else Color.White.copy(alpha = 0.06f))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label,
+            fontSize = 11.sp,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+            color = if (selected) onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
 private fun TemperatureUnitChip(
     label: String,
     selected: Boolean,
@@ -1668,56 +2115,174 @@ private fun TemperatureUnitChip(
 }
 
 @Composable
-private fun PermissionsSectionCard(
-    perms: PermissionStatus,
-    showPhoneState: Boolean,
-    showLocation: Boolean,
-    onGrantOverlay: () -> Unit,
-    onGrantNotifListener: () -> Unit,
-    onRequestPhoneState: () -> Unit,
-    onRequestLocation: () -> Unit,
+private fun CollapsibleSectionCard(
+    icon: ImageVector,
+    title: String,
+    summary: String,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+    badgeText: String? = null,
+    badgeColor: Color = Color(0xFFF59E0B),
+    content: @Composable ColumnScope.() -> Unit,
 ) {
-    SectionCard(title = "Permisos") {
-        PermissionRow(
-            title = "Superposición en pantalla",
-            reason = "Necesario para mostrar la isla encima de otras apps.",
-            granted = perms.canDrawOverlays,
-            actionLabel = "Activar",
-            onAction = onGrantOverlay,
-        )
-        HorizontalDivider(color = Color.White.copy(alpha = 0.05f))
-        PermissionRow(
-            title = "Notificaciones y multimedia",
-            reason = "Detecta música, temporizador, cronómetro y grabadora nativos.",
-            granted = perms.notificationListenerEnabled,
-            actionLabel = "Activar",
-            onAction = onGrantNotifListener,
-        )
-        if (showPhoneState) {
-            HorizontalDivider(color = Color.White.copy(alpha = 0.05f))
-            PermissionRow(
-                title = "Estado de llamadas",
-                reason = "Detecta llamadas entrantes o activas.",
-                granted = perms.phoneStateGranted,
-                actionLabel = "Permitir",
-                onAction = onRequestPhoneState,
+    val primary = MaterialTheme.colorScheme.primary
+    val chevronRotation by animateFloatAsState(
+        targetValue = if (expanded) 180f else 0f,
+        animationSpec = tween(200),
+        label = "sectionChevron",
+    )
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(24.dp))
+            .background(MaterialTheme.colorScheme.surface)
+            .border(
+                width = 0.75.dp,
+                color = if (badgeText == "Sin guardar") {
+                    Color(0xFFF59E0B).copy(alpha = 0.35f)
+                } else {
+                    Color.White.copy(alpha = 0.06f)
+                },
+                shape = RoundedCornerShape(24.dp),
+            ),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(onClick = onToggle)
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(36.dp)
+                    .clip(CircleShape)
+                    .background(primary.copy(alpha = 0.14f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = primary,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                    text = summary,
+                    fontSize = 11.5.sp,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                )
+            }
+            if (badgeText != null) {
+                Text(
+                    text = badgeText,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = badgeColor,
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(badgeColor.copy(alpha = 0.14f))
+                        .padding(horizontal = 8.dp, vertical = 3.dp),
+                )
+            }
+            Icon(
+                imageVector = Icons.Rounded.ExpandMore,
+                contentDescription = if (expanded) "Contraer" else "Desplegar",
+                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier
+                    .size(20.dp)
+                    .graphicsLayer { rotationZ = chevronRotation },
             )
         }
-        if (showLocation) {
-            HorizontalDivider(color = Color.White.copy(alpha = 0.05f))
-            PermissionRow(
-                title = "Ubicación aproximada",
-                reason = "Opcional: actualiza el clima automáticamente según tu zona.",
-                granted = perms.locationGranted,
-                actionLabel = "Permitir",
-                onAction = onRequestLocation,
-            )
+        AnimatedVisibility(
+            visible = expanded,
+            enter = expandVertically(tween(220)) + fadeIn(tween(180)),
+            exit = shrinkVertically(tween(170)) + fadeOut(tween(120)),
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 16.dp, end = 16.dp, bottom = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                HorizontalDivider(color = Color.White.copy(alpha = 0.05f))
+                content()
+            }
         }
     }
 }
 
 @Composable
-private fun ColorCustomizationCard(
+private fun PermissionsRowsContent(
+    perms: PermissionStatus,
+    showAccessibility: Boolean,
+    showPhoneState: Boolean,
+    showLocation: Boolean,
+    onGrantOverlay: () -> Unit,
+    onGrantNotifListener: () -> Unit,
+    onGrantAccessibility: () -> Unit,
+    onRequestPhoneState: () -> Unit,
+    onRequestLocation: () -> Unit,
+) {
+    PermissionRow(
+        title = "Mostrar encima de otras apps",
+        reason = "Es lo que permite que la isla flote mientras usas el teléfono.",
+        granted = perms.canDrawOverlays,
+        actionLabel = "Activar",
+        onAction = onGrantOverlay,
+    )
+    HorizontalDivider(color = Color.White.copy(alpha = 0.05f))
+    PermissionRow(
+        title = "Leer música y avisos activos",
+        reason = "Detecta tu música, temporizador, cronómetro y grabadora automáticamente.",
+        granted = perms.notificationListenerEnabled,
+        actionLabel = "Activar",
+        onAction = onGrantNotifListener,
+    )
+    if (showAccessibility) {
+        HorizontalDivider(color = Color.White.copy(alpha = 0.05f))
+        PermissionRow(
+            title = "Colocar en el borde de arriba",
+            reason = "Opcional: deja la isla encima de los iconos superiores y lista para tocar. No lee tu pantalla.",
+            granted = perms.accessibilityOverlayEnabled,
+            actionLabel = "Activar",
+            onAction = onGrantAccessibility,
+        )
+    }
+    if (showPhoneState) {
+        HorizontalDivider(color = Color.White.copy(alpha = 0.05f))
+        PermissionRow(
+            title = "Detectar llamadas",
+            reason = "Muestra cuándo te llaman o estás en llamada.",
+            granted = perms.phoneStateGranted,
+            actionLabel = "Permitir",
+            onAction = onRequestPhoneState,
+        )
+    }
+    if (showLocation) {
+        HorizontalDivider(color = Color.White.copy(alpha = 0.05f))
+        PermissionRow(
+            title = "Ubicación aproximada",
+            reason = "Opcional: muestra el clima del lugar donde estés sin escribir tu ciudad.",
+            granted = perms.locationGranted,
+            actionLabel = "Permitir",
+            onAction = onRequestLocation,
+        )
+    }
+}
+
+@Composable
+private fun ColorCustomizationContent(
     bgArgb: Long,
     accentArgb: Long,
     transparency: Float,
@@ -1764,7 +2329,7 @@ private fun ColorCustomizationCard(
     )
     val ratio = contrastRatio(livePreviewColors.onSurface, livePreviewColors.background)
 
-    SectionCard(title = "Paleta de colores") {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(
             text = "Modo de color",
             fontSize = 12.sp,
@@ -1959,7 +2524,7 @@ private fun ColorCustomizationCard(
                     modifier = Modifier.weight(1f),
                 )
                 ColorTargetChip(
-                    label = "Acento global",
+                    label = "Color principal",
                     color = Color(accentArgb),
                     selected = activeTarget == 1,
                     onClick = { activeTarget = 1 },
@@ -2100,7 +2665,7 @@ private fun ColorCustomizationCard(
         }
 
         SliderSettingRow(
-            title = "Opacidad de fondo",
+            title = "Qué tan oscura se ve",
             valueLabel = "${(transparency * 100).roundToInt()}%",
             value = transparency,
             valueRange = 0.35f..1.0f,
@@ -2109,7 +2674,7 @@ private fun ColorCustomizationCard(
 
         DraftActionBar(
             isDirty = isDirty,
-            applyLabel = "Aceptar colores",
+            applyLabel = "Guardar",
             onDiscard = onDiscard,
             onApply = onApply,
         )
