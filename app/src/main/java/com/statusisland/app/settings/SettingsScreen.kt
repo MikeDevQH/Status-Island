@@ -131,6 +131,7 @@ import com.statusisland.app.features.weather.GeocodedLocation
 import com.statusisland.app.features.weather.WeatherPayload
 import com.statusisland.app.features.weather.weatherConditionDescription
 import com.statusisland.app.features.weather.weatherIconFor
+import com.statusisland.app.overlay.StatusAccessibilityOverlayService
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
@@ -153,6 +154,8 @@ fun StatusSettingsScreen(
     val density = LocalDensity.current.density
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val perms by viewModel.permissionStatus.collectAsStateWithLifecycle()
+    val a11yConnected by StatusAccessibilityOverlayService.isConnected.collectAsStateWithLifecycle()
+    val a11yEnabledInSettings = perms.accessibilityOverlayEnabled
     val previewSample by viewModel.previewSample.collectAsStateWithLifecycle()
     val previewExpanded by viewModel.previewExpanded.collectAsStateWithLifecycle()
     val previewStacked by viewModel.previewStacked.collectAsStateWithLifecycle()
@@ -647,7 +650,7 @@ fun StatusSettingsScreen(
                         val pendingPerms = buildList {
                             if (!perms.canDrawOverlays) add("overlay")
                             if (!perms.notificationListenerEnabled) add("notif")
-                            if (settings.dockToTopEdge && !perms.accessibilityOverlayEnabled) add("a11y")
+                            if (settings.dockToTopEdge && !a11yConnected) add("a11y")
                             if (settings.isFeatureEnabled(FeatureId.CALLS) && !perms.phoneStateGranted) add("calls")
                             if (settings.isFeatureEnabled(FeatureId.WEATHER) && settings.weatherUseGps && !perms.locationGranted) add("loc")
                         }.size
@@ -665,7 +668,7 @@ fun StatusSettingsScreen(
                             onToggle = { openPermissionsCard = !openPermissionsCard },
                         ) {
                             PermissionsRowsContent(
-                                perms = perms,
+                                perms = perms.copy(accessibilityOverlayConnected = a11yConnected),
                                 showAccessibility = settings.dockToTopEdge,
                                 showPhoneState = settings.isFeatureEnabled(FeatureId.CALLS),
                                 showLocation = settings.isFeatureEnabled(FeatureId.WEATHER) && settings.weatherUseGps,
@@ -829,7 +832,8 @@ fun StatusSettingsScreen(
                                 enter = expandVertically(tween(200)) + fadeIn(tween(160)),
                                 exit = shrinkVertically(tween(160)) + fadeOut(tween(120)),
                             ) {
-                                val a11yReady = perms.accessibilityOverlayEnabled
+                                val a11yReady = a11yConnected
+                                val needsReconnect = !a11yConnected && a11yEnabledInSettings
                                 val statusColor = if (a11yReady) Color(0xFF4ADE80) else Color(0xFFF59E0B)
                                 Column(
                                     modifier = Modifier
@@ -860,10 +864,10 @@ fun StatusSettingsScreen(
                                             modifier = Modifier.size(18.dp),
                                         )
                                         Text(
-                                            text = if (a11yReady) {
-                                                "¡Listo! Queda por encima de los iconos"
-                                            } else {
-                                                "Un paso extra para que funcione arriba"
+                                            text = when {
+                                                a11yReady -> "¡Listo! Queda por encima de los iconos"
+                                                needsReconnect -> "El permiso se desconectó — reactívalo"
+                                                else -> "Un paso extra para que funcione arriba"
                                             },
                                             fontSize = 12.sp,
                                             fontWeight = FontWeight.SemiBold,
@@ -871,10 +875,10 @@ fun StatusSettingsScreen(
                                         )
                                     }
                                     Text(
-                                        text = if (a11yReady) {
-                                            "La isla se ve encima de la hora, batería y avisos de música de arriba, y responde perfectamente al tocarla. No lee tu pantalla."
-                                        } else {
-                                            "Sin activar este permiso opcional, los iconos de arriba tapan la isla y no te dejan tocarla. Solo sirve para colocarla encima: no lee tu pantalla ni tus datos."
+                                        text = when {
+                                            a11yReady -> "La isla se ve encima de la hora, batería y avisos de música de arriba, y responde perfectamente al tocarla. No lee tu pantalla."
+                                            needsReconnect -> "El sistema pausó la capa superior (por ejemplo al actualizar la app). Mientras tanto la isla se mantiene debajo de la barra superior para que puedas tocarla. Abre Accesibilidad, apaga y vuelve a encender Status Island."
+                                            else -> "Sin activar este permiso opcional, la isla se queda debajo de la barra de estado para que los iconos no la tapen ni bloqueen tus toques. No lee tu pantalla ni tus datos."
                                         },
                                         fontSize = 11.sp,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -892,7 +896,10 @@ fun StatusSettingsScreen(
                                                 },
                                                 modifier = Modifier.weight(1f),
                                             ) {
-                                                Text("Activar permiso", fontSize = 11.sp)
+                                                Text(
+                                                    if (needsReconnect) "Reactivar permiso" else "Activar permiso",
+                                                    fontSize = 11.sp,
+                                                )
                                             }
                                             OutlinedButton(
                                                 onClick = {
@@ -2250,11 +2257,16 @@ private fun PermissionsRowsContent(
     )
     if (showAccessibility) {
         HorizontalDivider(color = Color.White.copy(alpha = 0.05f))
+        val needsReconnect = !perms.accessibilityOverlayConnected && perms.accessibilityOverlayEnabled
         PermissionRow(
             title = "Colocar en el borde de arriba",
-            reason = "Opcional: deja la isla encima de los iconos superiores y lista para tocar. No lee tu pantalla.",
-            granted = perms.accessibilityOverlayEnabled,
-            actionLabel = "Activar",
+            reason = if (needsReconnect) {
+                "Se desconectó: entra, apaga y vuelve a encender Status Island."
+            } else {
+                "Opcional: deja la isla encima de los iconos superiores y lista para tocar. No lee tu pantalla."
+            },
+            granted = perms.accessibilityOverlayConnected,
+            actionLabel = if (needsReconnect) "Reactivar" else "Activar",
             onAction = onGrantAccessibility,
         )
     }

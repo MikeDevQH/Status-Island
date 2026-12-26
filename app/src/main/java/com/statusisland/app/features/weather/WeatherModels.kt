@@ -33,13 +33,16 @@ data class WeatherPayload(
     val fetchedAtMs: Long,
     val isRefreshing: Boolean = false,
     val errorMessage: String? = null,
+    val needsSetup: Boolean = false,
 ) : IslandPayload {
     fun formatTemp(useFahrenheit: Boolean, tempC: Double = temperatureC): String {
+        if (needsSetup) return "--°"
         val value = if (useFahrenheit) tempC * 9.0 / 5.0 + 32.0 else tempC
         return "${value.roundToInt()}°"
     }
 
     fun formatTempWithUnit(useFahrenheit: Boolean, tempC: Double = temperatureC): String {
+        if (needsSetup) return "--°"
         val value = if (useFahrenheit) tempC * 9.0 / 5.0 + 32.0 else tempC
         val unit = if (useFahrenheit) "F" else "C"
         return "${value.roundToInt()}°$unit"

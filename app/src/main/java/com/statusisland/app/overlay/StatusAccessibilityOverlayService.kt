@@ -113,5 +113,9 @@ class StatusAccessibilityOverlayService :
     companion object {
         private val _isConnected = MutableStateFlow(false)
         val isConnected: StateFlow<Boolean> = _isConnected.asStateFlow()
+
+        internal fun reportAttachFailure() {
+            _isConnected.value = false
+        }
     }
 }

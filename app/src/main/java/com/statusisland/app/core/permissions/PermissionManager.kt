@@ -18,12 +18,16 @@ data class PermissionStatus(
     val canDrawOverlays: Boolean = false,
     val notificationListenerEnabled: Boolean = false,
     val accessibilityOverlayEnabled: Boolean = false,
+    val accessibilityOverlayConnected: Boolean = false,
     val phoneStateGranted: Boolean = false,
     val locationGranted: Boolean = false,
     val hasCameraFlashHardware: Boolean = false,
 ) {
     val allCoreGranted: Boolean
         get() = canDrawOverlays && notificationListenerEnabled
+
+    val accessibilityOverlayReady: Boolean
+        get() = accessibilityOverlayConnected
 }
 
 class PermissionManager(private val context: Context) {
@@ -50,6 +54,7 @@ class PermissionManager(private val context: Context) {
             Manifest.permission.ACCESS_COARSE_LOCATION,
         ) == PackageManager.PERMISSION_GRANTED
 
+        val accessibilityConnected = StatusAccessibilityOverlayService.isConnected.value
         val accessibilityEnabled = isAccessibilityOverlayEnabled()
 
         val hasCameraFlash = context.packageManager
@@ -59,6 +64,7 @@ class PermissionManager(private val context: Context) {
             canDrawOverlays = canDrawOverlays,
             notificationListenerEnabled = notificationListenerEnabled,
             accessibilityOverlayEnabled = accessibilityEnabled,
+            accessibilityOverlayConnected = accessibilityConnected,
             phoneStateGranted = phoneStateGranted,
             locationGranted = locationGranted,
             hasCameraFlashHardware = hasCameraFlash,
@@ -66,16 +72,18 @@ class PermissionManager(private val context: Context) {
     }
 
     private fun isAccessibilityOverlayEnabled(): Boolean {
-        if (StatusAccessibilityOverlayService.isConnected.value) return true
-        val expected = ComponentName(context, StatusAccessibilityOverlayService::class.java)
-            .flattenToString()
+        val component = ComponentName(context, StatusAccessibilityOverlayService::class.java)
+        val fullName = component.flattenToString()
+        val shortName = component.flattenToShortString()
         val enabledServices = runCatching {
             Settings.Secure.getString(
                 context.contentResolver,
                 Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,
             )
         }.getOrNull().orEmpty()
-        return enabledServices.split(':').any { it.equals(expected, ignoreCase = true) }
+        return enabledServices.split(':').any { entry ->
+            entry.equals(fullName, ignoreCase = true) || entry.equals(shortName, ignoreCase = true)
+        }
     }
 
     fun overlaySettingsIntent(): Intent = Intent(

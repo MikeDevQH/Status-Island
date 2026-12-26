@@ -80,6 +80,7 @@ internal class IslandOverlayHost(
     private var openParams: WindowManager.LayoutParams? = null
 
     private var currentSettings: IslandSettings = IslandSettings()
+    private var lastWasDockedFlush: Boolean = false
     private val isLandscapeFlow = MutableStateFlow(
         context.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE,
     )
@@ -148,6 +149,14 @@ internal class IslandOverlayHost(
                     (uiState.hasActiveEvent || uiState.presentation == IslandPresentation.STACKED)
 
                 if (shouldShow) {
+                    val isDockedFlushNow = isAccessibilityHost && settings.dockToTopEdge
+                    // When switching between floating and top-docked modes on the accessibility host,
+                    // recreate the window cleanly so OEM input/touch regions always refresh at y = 0.
+                    if (isAccessibilityHost && isCollapsedAdded && lastWasDockedFlush != isDockedFlushNow) {
+                        detachAllViews()
+                    }
+                    lastWasDockedFlush = isDockedFlushNow
+
                     if (collapsedView == null || !isCollapsedAdded) {
                         attachCollapsedView()
                     }
@@ -238,7 +247,11 @@ internal class IslandOverlayHost(
         }.onFailure {
             collapsedView = null
             isCollapsedAdded = false
-            if (!isAccessibilityHost) onShouldStopSelf()
+            if (isAccessibilityHost) {
+                StatusAccessibilityOverlayService.reportAttachFailure()
+            } else {
+                onShouldStopSelf()
+            }
         }
     }
 
@@ -275,6 +288,9 @@ internal class IslandOverlayHost(
         }.onFailure {
             openView = null
             isOpenAdded = false
+            if (isAccessibilityHost) {
+                StatusAccessibilityOverlayService.reportAttachFailure()
+            }
         }
     }
 
@@ -378,7 +394,7 @@ internal class IslandOverlayHost(
                     .padding(
                         start = 6.dp,
                         end = 6.dp,
-                        top = if (settings.dockToTopEdge) 0.dp else 4.dp,
+                        top = if (isAccessibilityHost && settings.dockToTopEdge) 0.dp else 4.dp,
                         bottom = 4.dp,
                     ),
                 contentAlignment = Alignment.TopCenter,
@@ -474,7 +490,10 @@ internal class IslandOverlayHost(
     }
 
     private fun computeTopOffsetPx(settings: IslandSettings): Int {
-        if (settings.dockToTopEdge) return 0
+        // ONLY flush to physical y = 0 on the Accessibility overlay layer!
+        // Standard TYPE_APPLICATION_OVERLAY sits UNDER the status bar, so y = 0 there
+        // gets covered by notifications and loses touch input completely.
+        if (isAccessibilityHost && settings.dockToTopEdge) return 0
 
         val density = context.resources.displayMetrics.density
         val userOffsetPx = (settings.verticalOffsetDp * density).roundToInt()

@@ -643,4 +643,67 @@ class IslandEventManagerTest {
 
             manager.stop()
         }
+
+    @Test
+    fun `ambient weather event remains visible even when showWhenIdle is false and no other app is active`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val settings = MutableStateFlow(
+                IslandSettings(
+                    isIslandEnabled = true,
+                    showWhenIdle = false,
+                    enabledFeatures = setOf(FeatureId.WEATHER, FeatureId.MEDIA),
+                ),
+            )
+            val weather = FakeFeatureModule(FeatureId.WEATHER)
+            val media = FakeFeatureModule(FeatureId.MEDIA)
+
+            val manager = IslandEventManager(
+                scope = backgroundScope,
+                settingsFlow = settings,
+                modules = listOf(weather, media),
+                nowMs = { 1_000L },
+            )
+            manager.start()
+
+            weather.emit(
+                listOf(
+                    IslandEvent(
+                        id = "weather_live",
+                        featureId = FeatureId.WEATHER,
+                        priority = IslandPriority.AMBIENT,
+                        timestampMs = 1_000L,
+                        isOngoing = true,
+                        payload = TestPayload("22°"),
+                    ),
+                ),
+            )
+            runCurrent()
+
+            assertTrue(manager.uiState.value.hasActiveEvent)
+            assertEquals("weather_live", manager.uiState.value.primaryEvent?.id)
+
+            // When media starts, media takes primary focus, weather stays available in activeEvents
+            media.emit(
+                listOf(
+                    IslandEvent(
+                        id = "media_1",
+                        featureId = FeatureId.MEDIA,
+                        priority = IslandPriority.MEDIUM,
+                        timestampMs = 2_000L,
+                        isOngoing = true,
+                        payload = TestPayload("Playing"),
+                    ),
+                ),
+            )
+            runCurrent()
+            assertEquals("media_1", manager.uiState.value.primaryEvent?.id)
+            assertEquals(2, manager.uiState.value.activeEvents.size)
+
+            // When media stops, weather immediately returns as the persistent pill
+            media.emit(emptyList())
+            runCurrent()
+            assertEquals("weather_live", manager.uiState.value.primaryEvent?.id)
+
+            manager.stop()
+        }
 }
