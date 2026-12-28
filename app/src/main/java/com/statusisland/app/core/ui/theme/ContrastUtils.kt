@@ -1,11 +1,13 @@
 package com.statusisland.app.core.ui.theme
 
+import androidx.annotation.StringRes
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
+import com.statusisland.app.R
 import kotlin.math.max
 import kotlin.math.min
 
@@ -13,19 +15,19 @@ import kotlin.math.min
  * Curated harmonious color themes guaranteed to maintain crisp legibility.
  */
 data class IslandThemePreset(
-    val name: String,
+    @param:StringRes val nameRes: Int,
     val backgroundArgb: Long,
     val accentArgb: Long,
 )
 
 val CuratedThemePresets: List<IslandThemePreset> = listOf(
-    IslandThemePreset("Monocromo", 0xFF000000L, 0xFFFFFFFFL),
-    IslandThemePreset("Obsidiana", 0xFF07080BL, 0xFF7C5CFFL),
-    IslandThemePreset("Cobalto", 0xFF090D16L, 0xFF60A5FAL),
-    IslandThemePreset("Esmeralda", 0xFF07110CL, 0xFF4ADE80L),
-    IslandThemePreset("Ámbar", 0xFF100C07L, 0xFFFBBF24L),
-    IslandThemePreset("Titanio", 0xFF121418L, 0xFFE2E8F0L),
-    IslandThemePreset("Luz", 0xFFF1F5F9L, 0xFF0F172AL),
+    IslandThemePreset(R.string.theme_preset_monochrome, 0xFF000000L, 0xFFFFFFFFL),
+    IslandThemePreset(R.string.theme_preset_obsidian, 0xFF07080BL, 0xFF7C5CFFL),
+    IslandThemePreset(R.string.theme_preset_cobalt, 0xFF090D16L, 0xFF60A5FAL),
+    IslandThemePreset(R.string.theme_preset_emerald, 0xFF07110CL, 0xFF4ADE80L),
+    IslandThemePreset(R.string.theme_preset_amber, 0xFF100C07L, 0xFFFBBF24L),
+    IslandThemePreset(R.string.theme_preset_titanium, 0xFF121418L, 0xFFE2E8F0L),
+    IslandThemePreset(R.string.theme_preset_light, 0xFFF1F5F9L, 0xFF0F172AL),
 )
 
 /**

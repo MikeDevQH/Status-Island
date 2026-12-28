@@ -16,10 +16,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.statusisland.app.R
 import com.statusisland.app.core.model.FeatureId
 import com.statusisland.app.core.model.IslandSettings
 import com.statusisland.app.core.ui.theme.LocalIslandColors
@@ -153,7 +155,7 @@ class RecorderFeatureRenderer(
             }
             Icon(
                 imageVector = Icons.Rounded.Mic,
-                contentDescription = "Grabadora",
+                contentDescription = stringResource(R.string.recorder_title),
                 tint = colors.accentOnSurface,
                 modifier = Modifier.size(settings.iconSizeDp.dp),
             )
@@ -166,7 +168,9 @@ class RecorderFeatureRenderer(
         val colors = LocalIslandColors.current
         val label = rememberLiveChronometerText(payload)
         Text(
-            text = label.ifBlank { if (payload.isPaused) "Pausa" else "REC" },
+            text = label.ifBlank {
+                if (payload.isPaused) stringResource(R.string.recorder_paused) else "REC"
+            },
             style = TextStyle(fontFeatureSettings = "tnum"),
             color = if (payload.isPaused) colors.onSurfaceMuted else colors.accentOnSurface,
             fontSize = 12.sp,

@@ -33,6 +33,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -42,6 +43,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.statusisland.app.R
 import com.statusisland.app.core.model.FeatureId
 import com.statusisland.app.core.model.IslandSettings
 import com.statusisland.app.events.IslandUiState
@@ -70,6 +72,11 @@ fun LiveIslandPreviewCard(
 ) {
     val primary = MaterialTheme.colorScheme.primary
     val onPrimary = MaterialTheme.colorScheme.onPrimary
+    val flashlightLabel = stringResource(R.string.quick_action_flashlight)
+    val recordLabel = stringResource(R.string.quick_action_record)
+    val timerLabel = stringResource(R.string.quick_action_timer)
+    val stopwatchLabel = stringResource(R.string.quick_action_stopwatch)
+    val volumeLabel = stringResource(R.string.quick_action_volume)
 
     Column(
         modifier = modifier
@@ -167,13 +174,19 @@ fun LiveIslandPreviewCard(
                     Spacer(modifier = Modifier.height(settings.verticalOffsetDp.coerceAtLeast(0f).dp / 2.2f))
                 }
 
-                val previewQuickActions = remember {
+                val previewQuickActions = remember(
+                    flashlightLabel,
+                    recordLabel,
+                    timerLabel,
+                    stopwatchLabel,
+                    volumeLabel,
+                ) {
                     listOf(
-                        IslandQuickAction("p_flash", FeatureId.FLASHLIGHT, "Linterna", Icons.Rounded.FlashlightOn) {},
-                        IslandQuickAction("p_rec", FeatureId.RECORDER, "Grabar", Icons.Rounded.Mic) {},
-                        IslandQuickAction("p_timer", FeatureId.TIMER, "Timer", Icons.Rounded.Schedule) {},
-                        IslandQuickAction("p_sw", FeatureId.STOPWATCH, "Crono", Icons.Rounded.Timer) {},
-                        IslandQuickAction("p_vol", FeatureId.VOLUME, "Volumen", Icons.AutoMirrored.Rounded.VolumeUp) {},
+                        IslandQuickAction("p_flash", FeatureId.FLASHLIGHT, flashlightLabel, Icons.Rounded.FlashlightOn) {},
+                        IslandQuickAction("p_rec", FeatureId.RECORDER, recordLabel, Icons.Rounded.Mic) {},
+                        IslandQuickAction("p_timer", FeatureId.TIMER, timerLabel, Icons.Rounded.Schedule) {},
+                        IslandQuickAction("p_sw", FeatureId.STOPWATCH, stopwatchLabel, Icons.Rounded.Timer) {},
+                        IslandQuickAction("p_vol", FeatureId.VOLUME, volumeLabel, Icons.AutoMirrored.Rounded.VolumeUp) {},
                     )
                 }
 
@@ -250,7 +263,7 @@ fun LiveIslandPreviewCard(
                 PreviewSample.entries.forEach { sample ->
                     val active = sample == selectedSample
                     Text(
-                        text = sample.label,
+                        text = stringResource(sample.labelRes),
                         fontSize = 11.sp,
                         fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
                         color = if (active) onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -273,7 +286,7 @@ fun LiveIslandPreviewCard(
             )
 
             Text(
-                text = if (isStacked) "Cerrar" else "Pila",
+                text = stringResource(if (isStacked) R.string.preview_stack_close else R.string.preview_stack),
                 color = if (isStacked) onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.SemiBold,
@@ -287,7 +300,7 @@ fun LiveIslandPreviewCard(
             )
 
             Text(
-                text = if (isExpanded) "Cerrar" else "Expandir",
+                text = stringResource(if (isExpanded) R.string.preview_close else R.string.preview_expand),
                 color = primary,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.SemiBold,

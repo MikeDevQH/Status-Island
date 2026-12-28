@@ -9,10 +9,12 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.statusisland.app.R
 import com.statusisland.app.core.model.FeatureId
 import com.statusisland.app.core.model.IslandSettings
 import com.statusisland.app.core.ui.theme.LocalIslandColors
@@ -133,7 +135,7 @@ class StopwatchFeatureRenderer(
         val colors = LocalIslandColors.current
         Icon(
             imageVector = Icons.Rounded.Timer,
-            contentDescription = "Cronómetro",
+            contentDescription = stringResource(R.string.stopwatch_title),
             tint = colors.accentOnSurface,
             modifier = Modifier.size(settings.iconSizeDp.dp),
         )

@@ -72,6 +72,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Density
@@ -79,6 +80,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.statusisland.app.R
 import com.statusisland.app.core.model.DynamicColorMode
 import com.statusisland.app.core.model.FeatureId
 import com.statusisland.app.core.model.IslandCornerRadii
@@ -1101,9 +1103,9 @@ private fun StackedDeckContainer(
         ) {
             if (events.size >= 2) {
                 val badgeText = if (cardsScrollState.canScrollForward || cardsScrollState.canScrollBackward) {
-                    "${events.size} activas · desliza"
+                    stringResource(R.string.active_events_count_swipe, events.size)
                 } else {
-                    "${events.size} activas"
+                    stringResource(R.string.active_events_count, events.size)
                 }
                 Text(
                     text = badgeText,
@@ -1128,7 +1130,7 @@ private fun StackedDeckContainer(
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Close,
-                    contentDescription = "Quitar isla",
+                    contentDescription = stringResource(R.string.island_remove),
                     tint = Color.White,
                     modifier = Modifier.size(15.dp),
                 )
@@ -1238,7 +1240,7 @@ private fun StackedDeckContainer(
                                                     .background(cardColors.accentOnSurface),
                                             )
                                             Text(
-                                                text = item.featureId.title.uppercase(),
+                                                text = stringResource(item.featureId.titleRes).uppercase(),
                                                 color = cardColors.onSurfaceMuted,
                                                 fontSize = 10.sp,
                                                 letterSpacing = 0.6.sp,
@@ -1259,7 +1261,10 @@ private fun StackedDeckContainer(
                                         ) {
                                             Icon(
                                                 imageVector = Icons.Rounded.Close,
-                                                contentDescription = "Quitar ${item.featureId.title}",
+                                                contentDescription = stringResource(
+                                                    R.string.island_remove_feature,
+                                                    stringResource(item.featureId.titleRes),
+                                                ),
                                                 tint = cardColors.onSurface,
                                                 modifier = Modifier.size(13.dp),
                                             )
@@ -1278,7 +1283,7 @@ private fun StackedDeckContainer(
                                         )
                                     } else {
                                         Text(
-                                            text = item.featureId.title,
+                                            text = stringResource(item.featureId.titleRes),
                                             color = cardColors.onSurface,
                                         )
                                     }
@@ -1331,7 +1336,7 @@ private fun StackedDeckContainer(
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Text(
-                        text = "ACCESOS RÁPIDOS",
+                        text = stringResource(R.string.quick_actions_heading),
                         color = dockColors.onSurfaceMuted,
                         fontSize = 10.sp,
                         letterSpacing = 0.6.sp,
@@ -1684,7 +1689,7 @@ private fun ExpandedIslandShell(
                         .background(colors.accentOnSurface),
                 )
                 Text(
-                    text = event.featureId.title.uppercase(),
+                    text = stringResource(event.featureId.titleRes).uppercase(),
                     color = colors.onSurfaceMuted,
                     fontSize = 10.sp,
                     letterSpacing = 0.6.sp,
@@ -1720,7 +1725,7 @@ private fun ExpandedIslandShell(
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Close,
-                        contentDescription = "Quitar esta isla",
+                        contentDescription = stringResource(R.string.island_remove_this),
                         tint = colors.onSurface,
                         modifier = Modifier.size(14.dp),
                     )
@@ -1740,7 +1745,7 @@ private fun ExpandedIslandShell(
             )
         } else {
             Text(
-                text = event.featureId.title,
+                text = stringResource(event.featureId.titleRes),
                 color = colors.onSurface,
             )
         }

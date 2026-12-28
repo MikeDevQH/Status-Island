@@ -49,12 +49,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import com.statusisland.app.R
 
 data class InstalledAppInfo(
     val packageName: String,
@@ -193,14 +195,14 @@ fun AppFilterPickerDialog(
                     )
                 }
                 IconButton(onClick = onDismiss) {
-                    Icon(Icons.Rounded.Close, contentDescription = "Cerrar")
+                    Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.app_filter_close))
                 }
             }
 
             OutlinedTextField(
                 value = query,
                 onValueChange = { query = it },
-                placeholder = { Text("Buscar aplicación...", fontSize = 13.sp) },
+                placeholder = { Text(stringResource(R.string.app_filter_search), fontSize = 13.sp) },
                 leadingIcon = {
                     Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(18.dp))
                 },
@@ -216,7 +218,7 @@ fun AppFilterPickerDialog(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Text(
-                        text = "Marcar todas",
+                        text = stringResource(R.string.app_filter_select_all),
                         fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = primary,
@@ -227,7 +229,7 @@ fun AppFilterPickerDialog(
                             .padding(horizontal = 11.dp, vertical = 6.dp),
                     )
                     Text(
-                        text = "Desmarcar todas",
+                        text = stringResource(R.string.app_filter_select_none),
                         fontSize = 11.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -257,7 +259,7 @@ fun AppFilterPickerDialog(
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
-                        text = "No se encontraron aplicaciones",
+                        text = stringResource(R.string.app_filter_empty),
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         fontSize = 13.sp,
                     )
@@ -269,7 +271,11 @@ fun AppFilterPickerDialog(
                         .heightIn(max = 360.dp),
                     verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
-                    items(items = filtered, key = { it.packageName }) { app ->
+                    items(
+                        items = filtered,
+                        key = { it.packageName },
+                        contentType = { "installed_app" },
+                    ) { app ->
                         val allowed = app.packageName !in excludedPackages
                         Row(
                             modifier = Modifier
@@ -314,7 +320,11 @@ fun AppFilterPickerDialog(
                                     overflow = TextOverflow.Ellipsis,
                                 )
                                 Text(
-                                    text = if (app.isMediaCapable) "Multimedia" else app.packageName,
+                                    text = if (app.isMediaCapable) {
+                                        stringResource(R.string.app_filter_multimedia)
+                                    } else {
+                                        app.packageName
+                                    },
                                     fontSize = 11.sp,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     maxLines = 1,
@@ -340,7 +350,7 @@ fun AppFilterPickerDialog(
                 horizontalArrangement = Arrangement.End,
             ) {
                 TextButton(onClick = onDismiss) {
-                    Text("Listo", color = primary, fontWeight = FontWeight.SemiBold)
+                    Text(stringResource(R.string.done), color = primary, fontWeight = FontWeight.SemiBold)
                 }
             }
         }

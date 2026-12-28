@@ -1,46 +1,58 @@
 package com.statusisland.app.core.model
 
+import androidx.annotation.StringRes
+import com.statusisland.app.R
+
 enum class FeatureId(
-    val title: String,
-    val subtitle: String,
+    @param:StringRes val titleRes: Int,
+    @param:StringRes val subtitleRes: Int,
 ) {
-    MEDIA("Música y videos", "Muestra lo que se reproduce con portada, progreso y botones"),
-    WEATHER("Clima", "Muestra la temperatura y el icono del tiempo siempre a la vista"),
-    BATTERY("Batería y carga", "Avisa al conectar el cargador y muestra el nivel de batería"),
-    VOLUME("Volumen", "Controla el volumen multimedia desde la isla"),
-    FLASHLIGHT("Linterna", "Enciende, apaga y regula la linterna al instante"),
-    TIMER("Temporizador", "Muestra la cuenta regresiva del reloj de tu teléfono"),
-    STOPWATCH("Cronómetro", "Muestra el tiempo del cronómetro de tu teléfono"),
-    RECORDER("Grabadora", "Muestra cuando estás grabando una nota de voz"),
-    CALLS("Llamadas", "Muestra cuándo entra o hay una llamada activa"),
-    NOTIFICATIONS("Notificaciones", "Muestra los avisos que te llegan y permite abrirlos o cerrarlos"),
+    MEDIA(R.string.feature_media_title, R.string.feature_media_subtitle),
+    WEATHER(R.string.feature_weather_title, R.string.feature_weather_subtitle),
+    BATTERY(R.string.feature_battery_title, R.string.feature_battery_subtitle),
+    VOLUME(R.string.feature_volume_title, R.string.feature_volume_subtitle),
+    FLASHLIGHT(R.string.feature_flashlight_title, R.string.feature_flashlight_subtitle),
+    TIMER(R.string.feature_timer_title, R.string.feature_timer_subtitle),
+    STOPWATCH(R.string.feature_stopwatch_title, R.string.feature_stopwatch_subtitle),
+    RECORDER(R.string.feature_recorder_title, R.string.feature_recorder_subtitle),
+    CALLS(R.string.feature_calls_title, R.string.feature_calls_subtitle),
+    NOTIFICATIONS(R.string.feature_notifications_title, R.string.feature_notifications_subtitle),
 }
 
-enum class IslandStyle(val label: String, val description: String) {
-    LIQUID_GLASS("Cristal líquido", "Translúcido con un brillo suave en el borde superior"),
-    PURE_BORDERLESS("Sin bordes", "Puro y limpio, sin ninguna línea alrededor para fundirse con la cámara"),
-    OBSIDIAN_EDGE("Titanio satinado", "Acabado metálico oscuro con luz diagonal y filo sutil"),
-    AURORA_HALO("Aura luminosa", "Brillo de color en el contorno y resplandor interior suave"),
-    FROST_CAPSULE("Hielo esmerilado", "Translúcido satinado con reflejo perlado y bordes claros"),
+enum class IslandStyle(
+    @param:StringRes val labelRes: Int,
+    @param:StringRes val descriptionRes: Int,
+) {
+    LIQUID_GLASS(R.string.style_liquid_glass_title, R.string.style_liquid_glass_description),
+    PURE_BORDERLESS(R.string.style_pure_borderless_title, R.string.style_pure_borderless_description),
+    OBSIDIAN_EDGE(R.string.style_obsidian_edge_title, R.string.style_obsidian_edge_description),
+    AURORA_HALO(R.string.style_aurora_halo_title, R.string.style_aurora_halo_description),
+    FROST_CAPSULE(R.string.style_frost_capsule_title, R.string.style_frost_capsule_description),
 }
 
-enum class DynamicColorMode(val label: String, val description: String) {
-    MANUAL("Tu color", "Usa un tema listo o elige exactamente el fondo y color que prefieras"),
-    PER_APP("Según cada app", "Cambia solo: portada en música, verde en carga, rojo en grabadora y más"),
+enum class DynamicColorMode(
+    @param:StringRes val labelRes: Int,
+    @param:StringRes val descriptionRes: Int,
+) {
+    MANUAL(R.string.color_mode_manual_title, R.string.color_mode_manual_description),
+    PER_APP(R.string.color_mode_per_app_title, R.string.color_mode_per_app_description),
 }
 
-enum class IslandExpansionStyle(val label: String, val description: String) {
+enum class IslandExpansionStyle(
+    @param:StringRes val labelRes: Int,
+    @param:StringRes val descriptionRes: Int,
+) {
     GROW(
-        "Crecer desde la píldora",
-        "Se agranda suavemente hacia abajo y se vuelve a encoger igual",
+        R.string.expansion_grow_title,
+        R.string.expansion_grow_description,
     ),
     DROP_ELASTIC(
-        "Bajada elástica",
-        "Desciende con un pequeño rebote suave y natural",
+        R.string.expansion_drop_elastic_title,
+        R.string.expansion_drop_elastic_description,
     ),
     BLOOM_FADE(
-        "Aparición suave",
-        "Se deja ver poco a poco con un zoom ligero, sin rebote",
+        R.string.expansion_bloom_fade_title,
+        R.string.expansion_bloom_fade_description,
     ),
 }
 

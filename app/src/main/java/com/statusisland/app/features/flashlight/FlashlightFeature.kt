@@ -6,6 +6,7 @@ import android.hardware.camera2.CameraManager
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import androidx.annotation.StringRes
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -40,12 +41,14 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.statusisland.app.core.model.FeatureId
 import com.statusisland.app.core.model.IslandSettings
 import com.statusisland.app.core.ui.theme.LocalIslandColors
+import com.statusisland.app.R
 import com.statusisland.app.island.IslandEvent
 import com.statusisland.app.island.IslandFeatureModule
 import com.statusisland.app.island.IslandFeatureRenderer
@@ -61,7 +64,7 @@ data class FlashlightPayload(
     val isAvailable: Boolean,
     val strengthLevel: Int,
     val maxStrengthLevel: Int,
-    val errorMessage: String? = null,
+    @param:StringRes val errorMessageRes: Int? = null,
 ) : IslandPayload {
     val supportsStrengthControl: Boolean
         get() = maxStrengthLevel > 1
@@ -108,7 +111,7 @@ class FlashlightFeatureModule(
                     isOn = enabled,
                     isAvailable = true,
                     strengthLevel = currentStrength,
-                    errorMessage = null,
+                    errorMessageRes = null,
                 ),
                 publishAlways = enabled && isStarted,
             )
@@ -121,7 +124,7 @@ class FlashlightFeatureModule(
                 _state.value.copy(
                     isOn = false,
                     isAvailable = false,
-                    errorMessage = "Flash ocupado por otra aplicación",
+                    errorMessageRes = R.string.flashlight_busy,
                 ),
                 publishAlways = false,
             )
@@ -168,7 +171,7 @@ class FlashlightFeatureModule(
     fun toggle() {
         ensureCallbackRegistered()
         val camId = torchCameraId ?: run {
-            publishError("Este dispositivo no tiene flash disponible")
+            publishError(R.string.flashlight_no_flash)
             return
         }
         val currentOn = lastDesiredOn ?: _state.value.isOn
@@ -181,12 +184,12 @@ class FlashlightFeatureModule(
                 _state.value.copy(
                     isOn = targetOn,
                     isAvailable = true,
-                    errorMessage = null,
+                    errorMessageRes = null,
                 ),
                 publishAlways = targetOn && isStarted,
             )
-        }.onFailure { err ->
-            publishError(err.localizedMessage ?: "No se pudo cambiar la linterna")
+        }.onFailure {
+            publishError(R.string.flashlight_toggle_error)
         }
     }
 
@@ -199,12 +202,12 @@ class FlashlightFeatureModule(
                 cameraManager?.turnOnTorchWithStrengthLevel(camId, clamped)
                 lastDesiredOn = true
                 updateState(
-                    _state.value.copy(isOn = true, strengthLevel = clamped, errorMessage = null),
+                    _state.value.copy(isOn = true, strengthLevel = clamped, errorMessageRes = null),
                     publishAlways = isStarted,
                 )
             }
-        }.onFailure { err ->
-            publishError(err.localizedMessage ?: "Error al ajustar intensidad")
+        }.onFailure {
+            publishError(R.string.flashlight_strength_error)
         }
     }
 
@@ -253,8 +256,8 @@ class FlashlightFeatureModule(
         }.getOrDefault(1)
     }
 
-    private fun publishError(msg: String) {
-        val payload = _state.value.copy(errorMessage = msg)
+    private fun publishError(@StringRes messageRes: Int) {
+        val payload = _state.value.copy(errorMessageRes = messageRes)
         _state.value = payload
         val now = System.currentTimeMillis()
         _events.value = listOf(
@@ -302,7 +305,7 @@ class FlashlightFeatureRenderer(
         val colors = LocalIslandColors.current
         Icon(
             imageVector = if (payload.isOn) Icons.Rounded.FlashlightOn else Icons.Rounded.FlashlightOff,
-            contentDescription = "Linterna",
+            contentDescription = stringResource(R.string.flashlight_title),
             tint = if (payload.isOn) colors.accentOnSurface else colors.onSurfaceMuted,
             modifier = Modifier.size(settings.iconSizeDp.dp),
         )
@@ -313,11 +316,11 @@ class FlashlightFeatureRenderer(
         val payload = event.payload as? FlashlightPayload ?: return
         val colors = LocalIslandColors.current
         val label = when {
-            payload.errorMessage != null -> "Error"
+            payload.errorMessageRes != null -> stringResource(R.string.flashlight_error)
             payload.isOn && payload.supportsStrengthControl ->
-                "ON ${payload.strengthLevel}/${payload.maxStrengthLevel}"
-            payload.isOn -> "Encendida"
-            else -> "Apagada"
+                stringResource(R.string.flashlight_on_strength, payload.strengthLevel, payload.maxStrengthLevel)
+            payload.isOn -> stringResource(R.string.flashlight_active)
+            else -> stringResource(R.string.flashlight_inactive)
         }
         Text(
             text = label,
@@ -339,11 +342,11 @@ class FlashlightFeatureRenderer(
 
         val percentLabel = if (payload.supportsStrengthControl) {
             val pct = ((payload.strengthLevel.toFloat() / payload.maxStrengthLevel.coerceAtLeast(1)) * 100f).roundToInt()
-            "$pct% brillo"
+            stringResource(R.string.flashlight_strength_percent, pct)
         } else if (payload.isOn) {
-            "Encendida"
+            stringResource(R.string.flashlight_active)
         } else {
-            "Apagada"
+            stringResource(R.string.flashlight_inactive)
         }
 
         Row(
@@ -355,18 +358,18 @@ class FlashlightFeatureRenderer(
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "Linterna",
+                    text = stringResource(R.string.flashlight_title),
                     color = colors.onSurface,
                     fontSize = 15.sp,
                     fontWeight = FontWeight.SemiBold,
                 )
                 Text(
-                    text = payload.errorMessage ?: if (!payload.isAvailable) {
-                        "Sin flash disponible"
+                    text = payload.errorMessageRes?.let { stringResource(it) } ?: if (!payload.isAvailable) {
+                        stringResource(R.string.flashlight_no_flash)
                     } else {
                         percentLabel
                     },
-                    color = if (payload.errorMessage != null) {
+                    color = if (payload.errorMessageRes != null) {
                         colors.accentOnSurface
                     } else {
                         colors.onSurfaceMuted
@@ -416,7 +419,7 @@ class FlashlightFeatureRenderer(
             ) {
                 Icon(
                     imageVector = Icons.Rounded.PowerSettingsNew,
-                    contentDescription = "Alternar linterna",
+                    contentDescription = stringResource(R.string.flashlight_toggle),
                     tint = if (payload.isOn) colors.onAccent else colors.onSurface,
                     modifier = Modifier.size(22.dp),
                 )

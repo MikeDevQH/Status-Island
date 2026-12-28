@@ -69,12 +69,14 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.app.NotificationManagerCompat
+import com.statusisland.app.R
 import com.statusisland.app.core.model.FeatureId
 import com.statusisland.app.core.model.IslandSettings
 import com.statusisland.app.core.ui.theme.LocalIslandColors
@@ -316,10 +318,10 @@ class MediaFeatureModule(
 
             val metadata = controller.metadata
             val title = metadata?.getString(MediaMetadata.METADATA_KEY_TITLE)
-                ?.takeIf { it.isNotBlank() } ?: "Sin título"
+                ?.takeIf { it.isNotBlank() }.orEmpty()
             val artist = metadata?.getString(MediaMetadata.METADATA_KEY_ARTIST)
                 ?: metadata?.getString(MediaMetadata.METADATA_KEY_ALBUM_ARTIST)
-                ?: "Desconocido"
+            val normalizedArtist = artist?.takeIf { it.isNotBlank() }.orEmpty()
             val album = metadata?.getString(MediaMetadata.METADATA_KEY_ALBUM).orEmpty()
             val durationMs = metadata?.getLong(MediaMetadata.METADATA_KEY_DURATION)?.coerceAtLeast(0L) ?: 0L
 
@@ -370,7 +372,7 @@ class MediaFeatureModule(
             val payload = MediaPayload(
                 sessionId = pkg,
                 title = title,
-                artist = artist,
+                artist = normalizedArtist,
                 album = album,
                 appName = appName,
                 packageName = pkg,
@@ -611,9 +613,9 @@ class MediaFeatureRenderer(
                 }
             }
 
-            if (settings.showMediaTitleInCollapsed && payload.title.isNotBlank()) {
+            if (settings.showMediaTitleInCollapsed) {
                 Text(
-                    text = payload.title,
+                    text = payload.title.ifBlank { stringResource(R.string.media_no_title) },
                     color = colors.onSurface,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Medium,
@@ -633,7 +635,7 @@ class MediaFeatureRenderer(
         } else {
             Icon(
                 imageVector = Icons.Rounded.Pause,
-                contentDescription = "En pausa",
+                contentDescription = stringResource(R.string.media_paused),
                 tint = colors.onSurfaceMuted,
                 modifier = Modifier.size(14.dp),
             )
@@ -649,6 +651,12 @@ class MediaFeatureRenderer(
     ) {
         val payload = event.payload as? MediaPayload ?: return
         val colors = LocalIslandColors.current
+        val artistLabel = payload.artist.ifBlank { stringResource(R.string.media_unknown_artist) }
+        val subtitle = if (payload.appName.isBlank()) {
+            artistLabel
+        } else {
+            "$artistLabel · ${payload.appName}"
+        }
 
         var isScrubbing by remember(payload.sessionId) { mutableStateOf(false) }
         var scrubFraction by remember(payload.sessionId) { mutableFloatStateOf(0f) }
@@ -689,7 +697,9 @@ class MediaFeatureRenderer(
                 if (art != null) {
                     Image(
                         bitmap = art.asImageBitmap(),
-                        contentDescription = payload.title,
+                        contentDescription = payload.title.ifBlank {
+                            stringResource(R.string.media_no_title)
+                        },
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
                             .size(48.dp)
@@ -721,7 +731,7 @@ class MediaFeatureRenderer(
 
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = payload.title,
+                        text = payload.title.ifBlank { stringResource(R.string.media_no_title) },
                         color = colors.onSurface,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -729,7 +739,7 @@ class MediaFeatureRenderer(
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        text = "${payload.artist} · ${payload.appName}",
+                        text = subtitle,
                         color = colors.onSurfaceMuted,
                         fontSize = 11.sp,
                         maxLines = 1,
@@ -747,7 +757,7 @@ class MediaFeatureRenderer(
                 ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Rounded.OpenInNew,
-                        contentDescription = "Abrir reproductor",
+                        contentDescription = stringResource(R.string.media_open_player),
                         tint = colors.onSurfaceMuted,
                         modifier = Modifier.size(16.dp),
                     )
@@ -819,7 +829,7 @@ class MediaFeatureRenderer(
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.SkipPrevious,
-                        contentDescription = "Canción anterior",
+                        contentDescription = stringResource(R.string.media_previous_track),
                         tint = colors.onSurface.copy(alpha = 0.9f),
                         modifier = Modifier.size(24.dp),
                     )
@@ -838,7 +848,9 @@ class MediaFeatureRenderer(
                 ) {
                     Icon(
                         imageVector = if (payload.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                        contentDescription = if (payload.isPlaying) "Pausar" else "Reproducir",
+                        contentDescription = stringResource(
+                            if (payload.isPlaying) R.string.media_pause else R.string.media_play,
+                        ),
                         tint = colors.onAccent,
                         modifier = Modifier.size(23.dp),
                     )
@@ -853,7 +865,7 @@ class MediaFeatureRenderer(
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.SkipNext,
-                        contentDescription = "Siguiente canción",
+                        contentDescription = stringResource(R.string.media_next_track),
                         tint = colors.onSurface.copy(alpha = 0.9f),
                         modifier = Modifier.size(24.dp),
                     )

@@ -15,6 +15,7 @@ import android.widget.Chronometer
 import android.widget.FrameLayout
 import android.widget.RemoteViews
 import android.widget.TextView
+import androidx.annotation.StringRes
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -54,11 +55,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.statusisland.app.R
 import com.statusisland.app.core.ui.theme.LocalIslandColors
 import com.statusisland.app.island.IslandPayload
 import kotlinx.coroutines.delay
@@ -842,7 +845,8 @@ private fun resolveButtons(payload: MirroredLivePayload): List<ResolvedButton> {
     }
 }
 
-private fun cleanStatusSubtitle(payload: MirroredLivePayload, clockText: String): String {
+@StringRes
+private fun cleanStatusSubtitleRes(payload: MirroredLivePayload, clockText: String): Int? {
     val rawTitle = payload.title.trim()
     val redundantNames = listOf(
         "temporizador", "timer", "cronómetro", "cronometro", "stopwatch",
@@ -852,14 +856,11 @@ private fun cleanStatusSubtitle(payload: MirroredLivePayload, clockText: String)
         redundantNames.any { rawTitle.lowercase(Locale.ROOT) == it } ||
         rawTitle == clockText
 
-    return if (!isRedundant) {
-        rawTitle
-    } else {
-        when (payload.kind) {
-            MirroredLiveKind.TIMER -> if (payload.isPaused) "En pausa" else "Cuenta regresiva"
-            MirroredLiveKind.STOPWATCH -> if (payload.isPaused) "En pausa" else "En marcha"
-            MirroredLiveKind.RECORDER -> if (payload.isPaused) "En pausa" else "Grabando"
-        }
+    if (!isRedundant) return null
+    return when (payload.kind) {
+        MirroredLiveKind.TIMER -> if (payload.isPaused) R.string.live_paused else R.string.live_countdown
+        MirroredLiveKind.STOPWATCH -> if (payload.isPaused) R.string.live_paused else R.string.live_running
+        MirroredLiveKind.RECORDER -> if (payload.isPaused) R.string.live_paused else R.string.live_recording
     }
 }
 
@@ -873,7 +874,8 @@ internal fun MirroredLiveCardContent(
 ) {
     val colors = LocalIslandColors.current
     val clockText = rememberLiveChronometerText(payload)
-    val statusLabel = cleanStatusSubtitle(payload, clockText)
+    val statusLabelRes = cleanStatusSubtitleRes(payload, clockText)
+    val statusLabel = statusLabelRes?.let { stringResource(it) } ?: payload.title.trim()
     val buttons = remember(payload.key, payload.actions, payload.isPaused, payload.kind) {
         resolveButtons(payload)
     }
@@ -930,7 +932,13 @@ internal fun MirroredLiveCardContent(
                 }
 
                 Text(
-                    text = clockText.ifBlank { if (payload.kind == MirroredLiveKind.TIMER) "Activo" else "00:00" },
+                    text = clockText.ifBlank {
+                        if (payload.kind == MirroredLiveKind.TIMER) {
+                            stringResource(R.string.live_active)
+                        } else {
+                            "00:00"
+                        }
+                    },
                     style = TextStyle(
                         fontFeatureSettings = "tnum",
                         letterSpacing = (-0.5).sp,
@@ -1000,7 +1008,10 @@ internal fun MirroredLiveCardContent(
                         ) {
                             Icon(
                                 imageVector = btn.icon,
-                                contentDescription = btn.action.label.ifBlank { statusLabel },
+                                contentDescription = btn.action.label.ifBlank {
+                                    statusLabelRes?.let { stringResource(it) }
+                                        ?: stringResource(R.string.live_stop)
+                                },
                                 tint = if (btn.isPrimary) colors.onAccent else colors.onSurface,
                                 modifier = Modifier.size(19.dp),
                             )
@@ -1019,9 +1030,11 @@ internal fun MirroredLiveCardContent(
             ) {
                 buttons.forEach { btn ->
                     val label = when (btn.role) {
-                        ActionRole.PLAY_PAUSE -> if (payload.isPaused) "Reanudar" else "Pausar"
-                        ActionRole.STOP_SAVE -> "Guardar"
-                        else -> btn.action.label.ifBlank { "Detener" }
+                        ActionRole.PLAY_PAUSE -> stringResource(
+                            if (payload.isPaused) R.string.live_resume else R.string.live_pause,
+                        )
+                        ActionRole.STOP_SAVE -> stringResource(R.string.live_save)
+                        else -> btn.action.label.ifBlank { stringResource(R.string.live_stop) }
                     }
                     Row(
                         modifier = Modifier

@@ -1,20 +1,26 @@
 package com.statusisland.app.features.weather
 
+import androidx.annotation.StringRes
+import com.statusisland.app.R
 import com.statusisland.app.island.IslandPayload
 import org.json.JSONObject
 import kotlin.math.roundToInt
 
-enum class WeatherCondition(val labelEs: String, val accentArgb: Long) {
-    CLEAR_DAY("Despejado", 0xFFFBBF24L),
-    CLEAR_NIGHT("Noche despejada", 0xFF818CF8L),
-    PARTLY_CLOUDY_DAY("Parcialmente nublado", 0xFFFCD34DL),
-    PARTLY_CLOUDY_NIGHT("Nubes dispersas", 0xFF94A3B8L),
-    CLOUDY("Nublado", 0xFF94A3B8L),
-    FOG("Niebla", 0xFFCBD5E1L),
-    DRIZZLE("Llovizna", 0xFF38BDF8L),
-    RAIN("Lluvia", 0xFF0EA5E9L),
-    SNOW("Nieve", 0xFFBAE6FDL),
-    THUNDERSTORM("Tormenta", 0xFFA78BFAL),
+enum class WeatherCondition(
+    val labelEs: String,
+    @param:StringRes val labelRes: Int,
+    val accentArgb: Long,
+) {
+    CLEAR_DAY("Despejado", R.string.weather_condition_clear_day, 0xFFFBBF24L),
+    CLEAR_NIGHT("Noche despejada", R.string.weather_condition_clear_night, 0xFF818CF8L),
+    PARTLY_CLOUDY_DAY("Parcialmente nublado", R.string.weather_condition_partly_cloudy_day, 0xFFFCD34DL),
+    PARTLY_CLOUDY_NIGHT("Nubes dispersas", R.string.weather_condition_partly_cloudy_night, 0xFF94A3B8L),
+    CLOUDY("Nublado", R.string.weather_condition_cloudy, 0xFF94A3B8L),
+    FOG("Niebla", R.string.weather_condition_fog, 0xFFCBD5E1L),
+    DRIZZLE("Llovizna", R.string.weather_condition_drizzle, 0xFF38BDF8L),
+    RAIN("Lluvia", R.string.weather_condition_rain, 0xFF0EA5E9L),
+    SNOW("Nieve", R.string.weather_condition_snow, 0xFFBAE6FDL),
+    THUNDERSTORM("Tormenta", R.string.weather_condition_thunderstorm, 0xFFA78BFAL),
 }
 
 data class WeatherPayload(
@@ -34,6 +40,7 @@ data class WeatherPayload(
     val isRefreshing: Boolean = false,
     val errorMessage: String? = null,
     val needsSetup: Boolean = false,
+    @param:StringRes val errorMessageRes: Int? = null,
 ) : IslandPayload {
     fun formatTemp(useFahrenheit: Boolean, tempC: Double = temperatureC): String {
         if (needsSetup) return "--°"
@@ -84,7 +91,7 @@ data class WeatherPayload(
                 weatherCode = code,
                 isDay = isDay,
                 condition = mapWmoCodeToCondition(code, isDay),
-                locationName = obj.optString("locationName", "Ubicación"),
+                locationName = obj.optString("locationName", ""),
                 latitude = obj.optDouble("latitude", 0.0),
                 longitude = obj.optDouble("longitude", 0.0),
                 fetchedAtMs = obj.optLong("fetchedAtMs", 0L),
@@ -148,6 +155,35 @@ fun weatherConditionDescription(code: Int, isDay: Boolean): String = when (code)
     95 -> "Tormenta eléctrica"
     96, 99 -> "Tormenta con granizo"
     else -> mapWmoCodeToCondition(code, isDay).labelEs
+}
+
+@StringRes
+fun weatherConditionDescriptionRes(code: Int, isDay: Boolean): Int = when (code) {
+    0 -> if (isDay) R.string.weather_desc_clear_day else R.string.weather_desc_clear_night
+    1 -> R.string.weather_desc_mostly_clear
+    2 -> R.string.weather_desc_partly_cloudy
+    3 -> R.string.weather_desc_cloudy
+    45 -> R.string.weather_desc_fog
+    48 -> R.string.weather_desc_freezing_fog
+    51 -> R.string.weather_desc_light_drizzle
+    53 -> R.string.weather_desc_moderate_drizzle
+    55 -> R.string.weather_desc_dense_drizzle
+    56, 57 -> R.string.weather_desc_freezing_drizzle
+    61 -> R.string.weather_desc_light_rain
+    63 -> R.string.weather_desc_moderate_rain
+    65 -> R.string.weather_desc_heavy_rain
+    66, 67 -> R.string.weather_desc_freezing_rain
+    71 -> R.string.weather_desc_light_snow
+    73 -> R.string.weather_desc_moderate_snow
+    75 -> R.string.weather_desc_heavy_snow
+    77 -> R.string.weather_desc_snow_grains
+    80 -> R.string.weather_desc_light_showers
+    81 -> R.string.weather_desc_moderate_showers
+    82 -> R.string.weather_desc_heavy_showers
+    85, 86 -> R.string.weather_desc_snow_showers
+    95 -> R.string.weather_desc_thunderstorm
+    96, 99 -> R.string.weather_desc_thunderstorm_hail
+    else -> mapWmoCodeToCondition(code, isDay).labelRes
 }
 
 internal fun parseOpenMeteoForecastJson(

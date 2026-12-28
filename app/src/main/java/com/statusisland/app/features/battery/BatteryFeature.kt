@@ -6,6 +6,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.os.BatteryManager
 import android.os.Build
+import androidx.annotation.StringRes
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -44,11 +45,13 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import com.statusisland.app.R
 import com.statusisland.app.core.model.DynamicColorMode
 import com.statusisland.app.core.model.FeatureId
 import com.statusisland.app.core.model.IslandSettings
@@ -69,12 +72,12 @@ data class BatteryPayload(
     val percentage: Int,
     val isCharging: Boolean,
     val isFull: Boolean,
-    val chargeSource: String,
+    @param:StringRes val chargeSourceRes: Int,
     val temperatureCelsius: Float,
     val voltageVolts: Float,
     val estimatedWatts: Float?,
     val timeRemainingMinutes: Int?,
-    val healthLabel: String,
+    @param:StringRes val healthLabelRes: Int,
     val isPlugBurst: Boolean,
 ) : IslandPayload
 
@@ -153,24 +156,24 @@ class BatteryFeatureModule(
         val isFull = status == BatteryManager.BATTERY_STATUS_FULL
 
         val plugged = intent.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0)
-        val source = when (plugged) {
-            BatteryManager.BATTERY_PLUGGED_AC -> "Carga AC"
-            BatteryManager.BATTERY_PLUGGED_USB -> "USB"
-            BatteryManager.BATTERY_PLUGGED_WIRELESS -> "Inalámbrica"
-            else -> if (isCharging) "Cargando" else "En batería"
+        val sourceRes = when (plugged) {
+            BatteryManager.BATTERY_PLUGGED_AC -> R.string.battery_source_ac
+            BatteryManager.BATTERY_PLUGGED_USB -> R.string.battery_source_usb
+            BatteryManager.BATTERY_PLUGGED_WIRELESS -> R.string.battery_source_wireless
+            else -> if (isCharging) R.string.battery_source_charging else R.string.battery_source_on_battery
         }
 
         val tempTenths = intent.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0)
         val voltageMv = intent.getIntExtra(BatteryManager.EXTRA_VOLTAGE, 0)
         val voltageVolts = voltageMv / 1000f
         val healthCode = intent.getIntExtra(BatteryManager.EXTRA_HEALTH, BatteryManager.BATTERY_HEALTH_GOOD)
-        val health = when (healthCode) {
-            BatteryManager.BATTERY_HEALTH_GOOD -> "Buena"
-            BatteryManager.BATTERY_HEALTH_OVERHEAT -> "Alta temp."
-            BatteryManager.BATTERY_HEALTH_DEAD -> "Degradada"
-            BatteryManager.BATTERY_HEALTH_OVER_VOLTAGE -> "Sobrevoltaje"
-            BatteryManager.BATTERY_HEALTH_COLD -> "Fría"
-            else -> "Normal"
+        val healthRes = when (healthCode) {
+            BatteryManager.BATTERY_HEALTH_GOOD -> R.string.battery_health_good
+            BatteryManager.BATTERY_HEALTH_OVERHEAT -> R.string.battery_health_overheat
+            BatteryManager.BATTERY_HEALTH_DEAD -> R.string.battery_health_degraded
+            BatteryManager.BATTERY_HEALTH_OVER_VOLTAGE -> R.string.battery_health_overvoltage
+            BatteryManager.BATTERY_HEALTH_COLD -> R.string.battery_health_cold
+            else -> R.string.battery_health_normal
         }
 
         // Estimate charging power in watts when hardware exposes current microamps
@@ -215,12 +218,12 @@ class BatteryFeatureModule(
             percentage = pct,
             isCharging = isCharging,
             isFull = isFull,
-            chargeSource = source,
+            chargeSourceRes = sourceRes,
             temperatureCelsius = tempTenths / 10f,
             voltageVolts = voltageVolts,
             estimatedWatts = estimatedWatts,
             timeRemainingMinutes = timeRemainingMinutes,
-            healthLabel = health,
+            healthLabelRes = healthRes,
             isPlugBurst = isNewPlugEvent,
         )
         _batteryState.value = payload
@@ -325,7 +328,7 @@ class BatteryFeatureRenderer : IslandFeatureRenderer {
             )
             Icon(
                 imageVector = Icons.Rounded.Bolt,
-                contentDescription = "Cargando",
+                contentDescription = stringResource(R.string.battery_charging),
                 tint = tint,
                 modifier = Modifier
                     .size(settings.iconSizeDp.dp)
@@ -341,7 +344,7 @@ class BatteryFeatureRenderer : IslandFeatureRenderer {
                 } else {
                     Icons.Rounded.BatteryFull
                 },
-                contentDescription = "Batería",
+                contentDescription = stringResource(R.string.battery_level),
                 tint = tint,
                 modifier = Modifier.size(settings.iconSizeDp.dp),
             )
@@ -466,11 +469,11 @@ class BatteryFeatureRenderer : IslandFeatureRenderer {
                 ) {
                     Text(
                         text = if (payload.isFull) {
-                            "Completa"
+                            stringResource(R.string.battery_full)
                         } else if (payload.isCharging) {
-                            payload.chargeSource
+                            stringResource(payload.chargeSourceRes)
                         } else {
-                            "Batería baja"
+                            stringResource(R.string.battery_low)
                         },
                         color = headerTextColor.copy(alpha = 0.85f),
                         fontSize = 12.sp,
@@ -488,11 +491,14 @@ class BatteryFeatureRenderer : IslandFeatureRenderer {
 
                     Text(
                         text = when {
-                            payload.isFull -> "Lista para usar"
+                            payload.isFull -> stringResource(R.string.battery_ready)
                             payload.timeRemainingMinutes != null ->
                                 formatChargeEta(payload.timeRemainingMinutes)
-                            payload.isCharging -> "Salud: ${payload.healthLabel}"
-                            else -> "Conecta el cargador"
+                            payload.isCharging -> stringResource(
+                                R.string.battery_health,
+                                stringResource(payload.healthLabelRes),
+                            )
+                            else -> stringResource(R.string.battery_connect_charger)
                         },
                         color = lowerTextColor.copy(alpha = 0.85f),
                         fontSize = 11.sp,
@@ -554,12 +560,13 @@ private fun BatteryMetricBadge(
     }
 }
 
+@Composable
 private fun formatChargeEta(minutes: Int): String {
     val h = minutes / 60
     val m = minutes % 60
     return if (h > 0) {
-        "${h}h ${m}m hasta 100%"
+        stringResource(R.string.battery_time_remaining_hours, h, m)
     } else {
-        "$m min hasta 100%"
+        stringResource(R.string.battery_time_remaining, m)
     }
 }

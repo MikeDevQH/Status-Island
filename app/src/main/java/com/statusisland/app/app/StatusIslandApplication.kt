@@ -2,6 +2,7 @@ package com.statusisland.app.app
 
 import android.app.Application
 import android.content.Context
+import com.statusisland.app.core.locale.AppLanguage
 import com.statusisland.app.core.model.IslandSettings
 import com.statusisland.app.core.permissions.PermissionManager
 import com.statusisland.app.core.prefs.SettingsRepository
@@ -33,14 +34,24 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 
 class AppGraph(context: Context) {
+    private val appContext = context.applicationContext
     val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
-    val settingsRepository = SettingsRepository(context)
-    val permissionManager = PermissionManager(context)
+    private val _selectedLanguageTag = MutableStateFlow(AppLanguage.selectedLanguageTag())
+    val selectedLanguageTag: StateFlow<String> = _selectedLanguageTag.asStateFlow()
+
+    private val _appLanguageTag = MutableStateFlow(
+        AppLanguage.effectiveLanguageTag(appContext, _selectedLanguageTag.value),
+    )
+    val appLanguageTag: StateFlow<String> = _appLanguageTag.asStateFlow()
+
+    val settingsRepository = SettingsRepository(appContext)
+    val permissionManager = PermissionManager(appContext)
 
     val settingsState: StateFlow<IslandSettings> = settingsRepository.settings.stateIn(
         scope = applicationScope,
@@ -65,16 +76,22 @@ class AppGraph(context: Context) {
         initialValue = IslandSettings(),
     )
 
-    val mediaModule = MediaFeatureModule(context, applicationScope, settingsState)
+    val mediaModule = MediaFeatureModule(appContext, applicationScope, settingsState)
     val notificationModule = NotificationFeatureModule(applicationScope, settingsState)
-    val flashlightModule = FlashlightFeatureModule(context)
-    val batteryModule = BatteryFeatureModule(context, settingsState)
-    val volumeModule = VolumeFeatureModule(context, settingsState)
-    val timerModule = TimerFeatureModule(context, applicationScope)
-    val stopwatchModule = StopwatchFeatureModule(context, applicationScope)
-    val recorderModule = RecorderFeatureModule(context, applicationScope)
-    val callModule = CallFeatureModule(context, applicationScope)
-    val weatherModule = WeatherFeatureModule(context, applicationScope, settingsState, settingsRepository)
+    val flashlightModule = FlashlightFeatureModule(appContext)
+    val batteryModule = BatteryFeatureModule(appContext, settingsState)
+    val volumeModule = VolumeFeatureModule(appContext, settingsState)
+    val timerModule = TimerFeatureModule(appContext, applicationScope)
+    val stopwatchModule = StopwatchFeatureModule(appContext, applicationScope)
+    val recorderModule = RecorderFeatureModule(appContext, applicationScope)
+    val callModule = CallFeatureModule(appContext, applicationScope)
+    val weatherModule = WeatherFeatureModule(
+        context = appContext,
+        scope = applicationScope,
+        settingsState = settingsState,
+        settingsRepository = settingsRepository,
+        appLanguageTag = appLanguageTag,
+    )
 
     val featureRegistry = FeatureRegistry(
         modules = listOf(
@@ -108,6 +125,19 @@ class AppGraph(context: Context) {
         settingsFlow = settingsState,
         modules = featureRegistry.allModules,
     )
+
+    fun refreshAppLanguage(context: Context) {
+        val selected = AppLanguage.selectedLanguageTag()
+        _selectedLanguageTag.value = selected
+        _appLanguageTag.value = AppLanguage.effectiveLanguageTag(context, selected)
+    }
+
+    fun setAppLanguage(context: Context, languageTag: String) {
+        if (languageTag == _selectedLanguageTag.value) return
+        AppLanguage.setApplicationLanguage(languageTag)
+        _selectedLanguageTag.value = languageTag
+        _appLanguageTag.value = AppLanguage.effectiveLanguageTag(context, languageTag)
+    }
 }
 
 class StatusIslandApplication : Application() {

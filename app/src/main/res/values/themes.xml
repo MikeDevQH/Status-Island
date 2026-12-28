@@ -1,5 +1,5 @@
 <resources>
-    <style name="Theme.StatusIsland" parent="android:Theme.Material.NoActionBar">
+    <style name="Theme.StatusIsland" parent="Theme.AppCompat.NoActionBar">
         <item name="android:windowBackground">@color/status_bg</item>
     </style>
 </resources>

@@ -12,6 +12,7 @@ import android.telecom.TelecomManager
 import android.telephony.PhoneStateListener
 import android.telephony.TelephonyCallback
 import android.telephony.TelephonyManager
+import androidx.annotation.StringRes
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -40,11 +41,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import com.statusisland.app.R
 import com.statusisland.app.core.model.FeatureId
 import com.statusisland.app.core.model.IslandSettings
 import com.statusisland.app.core.ui.theme.LocalIslandColors
@@ -70,7 +73,7 @@ enum class CallStatus {
 
 data class CallPayload(
     val status: CallStatus,
-    val label: String,
+    @param:StringRes val labelRes: Int,
     val durationSec: Long,
     val isMuted: Boolean,
     val isSpeakerOn: Boolean,
@@ -283,7 +286,11 @@ class CallFeatureModule(
 
         val payload = CallPayload(
             status = currentStatus,
-            label = if (currentStatus == CallStatus.RINGING) "Llamada entrante" else "Llamada en curso",
+            labelRes = if (currentStatus == CallStatus.RINGING) {
+                R.string.call_incoming
+            } else {
+                R.string.call_active
+            },
             durationSec = elapsedSec,
             isMuted = audioManager.isMicrophoneMute,
             isSpeakerOn = speakerOn,
@@ -314,7 +321,7 @@ class CallFeatureRenderer(
         val colors = LocalIslandColors.current
         Icon(
             imageVector = if (payload.status == CallStatus.RINGING) Icons.Rounded.Call else Icons.Rounded.PhoneInTalk,
-            contentDescription = payload.label,
+            contentDescription = stringResource(payload.labelRes),
             tint = colors.accentOnSurface,
             modifier = Modifier.size(settings.iconSizeDp.dp),
         )
@@ -325,7 +332,7 @@ class CallFeatureRenderer(
         val payload = event.payload as? CallPayload ?: return
         val colors = LocalIslandColors.current
         val text = if (payload.status == CallStatus.RINGING) {
-            "Entrante"
+            stringResource(R.string.call_incoming_short)
         } else {
             "%02d:%02d".format(payload.durationSec / 60L, payload.durationSec % 60L)
         }
@@ -371,7 +378,7 @@ class CallFeatureRenderer(
                     Spacer(modifier = Modifier.width(12.dp))
                     Column {
                         Text(
-                            text = payload.label,
+                            text = stringResource(payload.labelRes),
                             color = colors.onSurface,
                             fontSize = 15.sp,
                             fontWeight = FontWeight.SemiBold,
@@ -380,7 +387,7 @@ class CallFeatureRenderer(
                             text = if (payload.status == CallStatus.ACTIVE) {
                                 "%02d:%02d".format(payload.durationSec / 60L, payload.durationSec % 60L)
                             } else {
-                                "Gestionado por el teléfono del sistema"
+                                stringResource(R.string.call_system_managed)
                             },
                             style = TextStyle(fontFeatureSettings = "tnum"),
                             color = colors.accentOnSurface,
@@ -399,7 +406,7 @@ class CallFeatureRenderer(
             ) {
                 CallActionChip(
                     icon = if (payload.isMuted) Icons.Rounded.MicOff else Icons.Rounded.Mic,
-                    label = if (payload.isMuted) "Silenciado" else "Micrófono",
+                    label = stringResource(if (payload.isMuted) R.string.call_muted else R.string.call_microphone),
                     active = payload.isMuted,
                     onClick = {
                         onInteract()
@@ -410,7 +417,7 @@ class CallFeatureRenderer(
 
                 CallActionChip(
                     icon = Icons.AutoMirrored.Rounded.VolumeUp,
-                    label = "Altavoz",
+                    label = stringResource(R.string.call_speaker),
                     active = payload.isSpeakerOn,
                     onClick = {
                         onInteract()
@@ -421,7 +428,7 @@ class CallFeatureRenderer(
 
                 CallActionChip(
                     icon = Icons.AutoMirrored.Rounded.OpenInNew,
-                    label = "Teléfono",
+                    label = stringResource(R.string.call_phone),
                     active = false,
                     onClick = {
                         onInteract()

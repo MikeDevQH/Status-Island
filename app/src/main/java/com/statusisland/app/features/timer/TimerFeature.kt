@@ -9,10 +9,12 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.statusisland.app.R
 import com.statusisland.app.core.model.FeatureId
 import com.statusisland.app.core.model.IslandSettings
 import com.statusisland.app.core.ui.theme.LocalIslandColors
@@ -135,7 +137,7 @@ class TimerFeatureRenderer(
         val colors = LocalIslandColors.current
         Icon(
             imageVector = Icons.Rounded.HourglassTop,
-            contentDescription = "Temporizador",
+            contentDescription = stringResource(R.string.timer_title),
             tint = colors.accentOnSurface,
             modifier = Modifier.size(settings.iconSizeDp.dp),
         )
@@ -147,7 +149,7 @@ class TimerFeatureRenderer(
         val colors = LocalIslandColors.current
         val label = rememberLiveChronometerText(payload)
         Text(
-            text = label.ifBlank { "Timer" },
+            text = label.ifBlank { stringResource(R.string.live_timer) },
             style = TextStyle(fontFeatureSettings = "tnum"),
             color = colors.accentOnSurface,
             fontSize = 12.sp,

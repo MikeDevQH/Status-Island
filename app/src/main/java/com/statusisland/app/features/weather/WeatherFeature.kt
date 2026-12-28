@@ -10,6 +10,7 @@ import android.location.Location
 import android.location.LocationManager
 import android.os.Build
 import android.os.CancellationSignal
+import androidx.annotation.StringRes
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -48,18 +49,22 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.core.content.ContextCompat
+import com.statusisland.app.R
 import com.statusisland.app.core.model.DynamicColorMode
 import com.statusisland.app.core.model.FeatureId
 import com.statusisland.app.core.model.IslandSettings
@@ -76,8 +81,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -93,22 +98,32 @@ import java.util.Date
 import java.util.Locale
 import kotlin.coroutines.resume
 
+private class WeatherFeatureError(@param:StringRes val messageRes: Int) : IllegalStateException()
+
+private fun Throwable.messageResOr(defaultRes: Int): Int =
+    (this as? WeatherFeatureError)?.messageRes ?: defaultRes
+
 private object WeatherApiClient {
     private const val CONNECT_TIMEOUT_MS = 8_000
     private const val READ_TIMEOUT_MS = 8_000
 
-    fun searchCities(query: String, count: Int = 6): Result<List<GeocodedLocation>> = runCatching {
+    fun searchCities(
+        query: String,
+        languageTag: String,
+        count: Int = 6,
+    ): Result<List<GeocodedLocation>> = runCatching {
         val trimmed = query.trim()
         if (trimmed.length < 2) return@runCatching emptyList()
         val encoded = URLEncoder.encode(trimmed, "UTF-8")
-        val endpoint = "https://geocoding-api.open-meteo.com/v1/search?name=$encoded&count=$count&language=es&format=json"
+        val endpoint =
+            "https://geocoding-api.open-meteo.com/v1/search?name=$encoded&count=$count&language=$languageTag&format=json"
         val body = httpGet(endpoint)
         parseOpenMeteoGeocodingListJson(body)
     }
 
-    fun geocodeCity(query: String): Result<GeocodedLocation> = runCatching {
-        searchCities(query, count = 1).getOrThrow().firstOrNull()
-            ?: throw IllegalStateException("No se encontró la ciudad \"$query\"")
+    fun geocodeCity(query: String, languageTag: String): Result<GeocodedLocation> = runCatching {
+        searchCities(query, languageTag, count = 1).getOrThrow().firstOrNull()
+            ?: throw WeatherFeatureError(R.string.weather_city_not_found)
     }
 
     fun fetchForecast(
@@ -130,7 +145,7 @@ private object WeatherApiClient {
             latitude = latitude,
             longitude = longitude,
             nowMs = System.currentTimeMillis(),
-        ) ?: throw IllegalStateException("Respuesta de clima inválida")
+        ) ?: throw WeatherFeatureError(R.string.weather_invalid_response)
     }
 
     private fun httpGet(urlString: String): String {
@@ -145,7 +160,7 @@ private object WeatherApiClient {
             val code = conn.responseCode
             val stream = if (code in 200..299) conn.inputStream else conn.errorStream
             if (code !in 200..299) {
-                throw IllegalStateException("Error del servidor de clima ($code)")
+                throw WeatherFeatureError(R.string.weather_server_error)
             }
             BufferedReader(InputStreamReader(stream, Charsets.UTF_8)).use { it.readText() }
         } finally {
@@ -159,6 +174,7 @@ class WeatherFeatureModule(
     private val scope: CoroutineScope,
     private val settingsState: StateFlow<IslandSettings>,
     private val settingsRepository: SettingsRepository,
+    private val appLanguageTag: StateFlow<String>,
 ) : IslandFeatureModule {
 
     override val featureId: FeatureId = FeatureId.WEATHER
@@ -169,8 +185,8 @@ class WeatherFeatureModule(
     private val _weatherState = MutableStateFlow<WeatherPayload?>(null)
     val weatherState: StateFlow<WeatherPayload?> = _weatherState.asStateFlow()
 
-    private val _statusMessage = MutableStateFlow<String?>(null)
-    val statusMessage: StateFlow<String?> = _statusMessage.asStateFlow()
+    private val _statusMessage = MutableStateFlow<Int?>(null)
+    val statusMessage: StateFlow<Int?> = _statusMessage.asStateFlow()
 
     private val _isRefreshing = MutableStateFlow(false)
     val isRefreshing: StateFlow<Boolean> = _isRefreshing.asStateFlow()
@@ -188,6 +204,7 @@ class WeatherFeatureModule(
     private var suggestJob: Job? = null
     private var sessionTimestampMs: Long = 0L
     private var lastPinnedCityNormalized: String = ""
+    private var lastObservedLanguageTag: String? = null
 
     override fun start() {
         if (isStarted) return
@@ -205,17 +222,20 @@ class WeatherFeatureModule(
         }
 
         configWatchJob = scope.launch {
-            settingsState
-                .map {
+            combine(settingsState, appLanguageTag) { settings, languageTag ->
                     WeatherConfigSnapshot(
-                        useGps = it.weatherUseGps,
-                        city = it.weatherCityQuery.trim(),
-                        useFahrenheit = it.weatherUseFahrenheit,
-                        cachedJson = it.weatherCachedJson,
+                        useGps = settings.weatherUseGps,
+                        city = settings.weatherCityQuery.trim(),
+                        useFahrenheit = settings.weatherUseFahrenheit,
+                        cachedJson = settings.weatherCachedJson,
+                        languageTag = languageTag,
                     )
                 }
                 .distinctUntilChanged()
                 .collect { cfg ->
+                    val languageChanged = lastObservedLanguageTag != null &&
+                        lastObservedLanguageTag != cfg.languageTag
+                    lastObservedLanguageTag = cfg.languageTag
                     // Handle cold boot where DataStore emits real cachedJson AFTER start()
                     if (_weatherState.value == null && !cfg.cachedJson.isNullOrBlank()) {
                         WeatherPayload.fromCacheJson(cfg.cachedJson)?.let { restored ->
@@ -232,6 +252,10 @@ class WeatherFeatureModule(
                     }
 
                     if (cfg.useGps || cfg.city.isNotBlank()) {
+                        if (languageChanged) {
+                            refreshNow(force = true)
+                            return@collect
+                        }
                         val normalizedCity = cfg.city.lowercase(Locale.ROOT)
                         val isAlreadyPinnedFetch = !cfg.useGps &&
                             normalizedCity.isNotBlank() &&
@@ -245,7 +269,7 @@ class WeatherFeatureModule(
                             refreshNow(force = false)
                         }
                     } else {
-                        _statusMessage.value = "Elige tu ciudad o activa el GPS en Funciones → Clima."
+                        _statusMessage.value = R.string.weather_setup_city_or_gps
                     }
                 }
         }
@@ -279,17 +303,13 @@ class WeatherFeatureModule(
         weatherCode = 2,
         isDay = true,
         condition = WeatherCondition.PARTLY_CLOUDY_DAY,
-        locationName = if (settings.weatherUseGps || settings.weatherCityQuery.isNotBlank()) {
-            "Actualizando…"
-        } else {
-            "Sin configurar"
-        },
+        locationName = "",
         latitude = 0.0,
         longitude = 0.0,
         fetchedAtMs = 0L,
         isRefreshing = settings.weatherUseGps || settings.weatherCityQuery.isNotBlank(),
-        errorMessage = if (!settings.weatherUseGps && settings.weatherCityQuery.isBlank()) {
-            "Elige tu ciudad o activa GPS"
+        errorMessageRes = if (!settings.weatherUseGps && settings.weatherCityQuery.isBlank()) {
+            R.string.weather_setup_city_or_gps
         } else {
             null
         },
@@ -301,6 +321,7 @@ class WeatherFeatureModule(
         val city: String,
         val useFahrenheit: Boolean,
         val cachedJson: String?,
+        val languageTag: String,
     )
 
     override fun stop() {
@@ -332,7 +353,7 @@ class WeatherFeatureModule(
             _isSearchingCities.value = true
             delay(300L)
             val result = withContext(Dispatchers.IO) {
-                WeatherApiClient.searchCities(trimmed, count = 6)
+                WeatherApiClient.searchCities(trimmed, appLanguageTag.value, count = 6)
             }
             _isSearchingCities.value = false
             _citySuggestions.value = result.getOrDefault(emptyList())
@@ -353,7 +374,11 @@ class WeatherFeatureModule(
             _isRefreshing.value = true
             val currentPayload = _weatherState.value
             if (currentPayload != null) {
-                val updating = currentPayload.copy(isRefreshing = true, errorMessage = null)
+                val updating = currentPayload.copy(
+                    isRefreshing = true,
+                    errorMessage = null,
+                    errorMessageRes = null,
+                )
                 _weatherState.value = updating
                 if (isStarted) publishEvent(updating)
             } else if (isStarted) {
@@ -378,18 +403,23 @@ class WeatherFeatureModule(
                     settingsRepository.setWeatherCacheJson(payload.toCacheJson())
                 }
             }.onFailure { err ->
-                val msg = err.localizedMessage ?: "Sin conexión para actualizar el clima"
-                _statusMessage.value = msg
+                val messageRes = err.messageResOr(R.string.weather_no_connection)
+                _statusMessage.value = messageRes
                 val existing = _weatherState.value
                 if (existing != null) {
-                    val settled = existing.copy(isRefreshing = false, errorMessage = msg)
+                    val settled = existing.copy(
+                        isRefreshing = false,
+                        errorMessage = null,
+                        errorMessageRes = messageRes,
+                    )
                     _weatherState.value = settled
                     if (isStarted) publishEvent(settled)
                 } else if (isStarted) {
                     publishEvent(
                         setupPlaceholder(settingsState.value).copy(
                             isRefreshing = false,
-                            errorMessage = msg,
+                            errorMessage = null,
+                            errorMessageRes = messageRes,
                         ),
                     )
                 }
@@ -405,7 +435,11 @@ class WeatherFeatureModule(
             val cfg = settingsState.value
             _isRefreshing.value = true
             _weatherState.value?.let { current ->
-                val updating = current.copy(isRefreshing = true, errorMessage = null)
+                val updating = current.copy(
+                    isRefreshing = true,
+                    errorMessage = null,
+                    errorMessageRes = null,
+                )
                 _weatherState.value = updating
                 publishEvent(updating)
             }
@@ -417,20 +451,24 @@ class WeatherFeatureModule(
                     val query = cfg.weatherCityQuery.trim()
                     if (query.isEmpty()) {
                         Result.failure(
-                            IllegalStateException("Configura una ciudad o activa el modo GPS."),
+                            WeatherFeatureError(R.string.weather_setup_city_or_gps),
                         )
                     } else {
-                        WeatherApiClient.geocodeCity(query)
+                        WeatherApiClient.geocodeCity(query, appLanguageTag.value)
                     }
                 }
             }
 
             val location = resolvedLocation.getOrElse { err ->
-                val msg = err.localizedMessage ?: "No se pudo obtener la ubicación"
-                _statusMessage.value = msg
+                val messageRes = err.messageResOr(R.string.weather_location_error)
+                _statusMessage.value = messageRes
                 _isRefreshing.value = false
                 _weatherState.value?.let { existing ->
-                    val settled = existing.copy(isRefreshing = false, errorMessage = msg)
+                    val settled = existing.copy(
+                        isRefreshing = false,
+                        errorMessage = null,
+                        errorMessageRes = messageRes,
+                    )
                     _weatherState.value = settled
                     if (isStarted) publishEvent(settled)
                 }
@@ -459,18 +497,23 @@ class WeatherFeatureModule(
                     settingsRepository.setWeatherCacheJson(payload.toCacheJson())
                 }
             }.onFailure { err ->
-                val msg = err.localizedMessage ?: "Sin conexión para actualizar el clima"
-                _statusMessage.value = msg
+                val messageRes = err.messageResOr(R.string.weather_no_connection)
+                _statusMessage.value = messageRes
                 val existing = _weatherState.value
                 if (existing != null) {
-                    val settled = existing.copy(isRefreshing = false, errorMessage = msg)
+                    val settled = existing.copy(
+                        isRefreshing = false,
+                        errorMessage = null,
+                        errorMessageRes = messageRes,
+                    )
                     _weatherState.value = settled
                     if (isStarted) publishEvent(settled)
                 } else if (isStarted) {
                     publishEvent(
                         setupPlaceholder(settingsState.value).copy(
                             isRefreshing = false,
-                            errorMessage = msg,
+                            errorMessage = null,
+                            errorMessageRes = messageRes,
                         ),
                     )
                 }
@@ -485,17 +528,17 @@ class WeatherFeatureModule(
         ) == PackageManager.PERMISSION_GRANTED
         if (!hasCoarse) {
             return Result.failure(
-                IllegalStateException("Concede el permiso de ubicación aproximada para usar GPS."),
+                WeatherFeatureError(R.string.weather_location_permission),
             )
         }
 
         val lm = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager
-            ?: return Result.failure(IllegalStateException("Servicio de ubicación no disponible."))
+            ?: return Result.failure(WeatherFeatureError(R.string.weather_location_service_unavailable))
 
         val lastKnown = readBestLastKnownLocation(lm)
         val location = lastKnown ?: requestSingleCoarseFix(lm)
             ?: return Result.failure(
-                IllegalStateException("No se pudo obtener tu ubicación. Activa la ubicación o escribe una ciudad."),
+                WeatherFeatureError(R.string.weather_location_unavailable),
             )
 
         val placeLabel = reverseGeocodeName(location.latitude, location.longitude)
@@ -551,7 +594,7 @@ class WeatherFeatureModule(
     private fun reverseGeocodeName(lat: Double, lon: Double): String {
         if (!Geocoder.isPresent()) return String.format(Locale.US, "%.2f, %.2f", lat, lon)
         return runCatching {
-            val geocoder = Geocoder(context, Locale.forLanguageTag("es"))
+            val geocoder = Geocoder(context, Locale.forLanguageTag(appLanguageTag.value))
             @Suppress("DEPRECATION")
             val list = geocoder.getFromLocation(lat, lon, 1)
             val addr = list?.firstOrNull()
@@ -619,7 +662,7 @@ class WeatherFeatureRenderer(
         }
         Icon(
             imageVector = weatherIconFor(payload.condition),
-            contentDescription = payload.condition.labelEs,
+            contentDescription = stringResource(payload.condition.labelRes),
             tint = iconTint,
             modifier = Modifier.size(settings.iconSizeDp.dp),
         )
@@ -680,13 +723,18 @@ class WeatherFeatureRenderer(
                 }
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = if (payload.isRefreshing) "Buscando el clima…" else "Configura tu ubicación",
+                        text = stringResource(
+                            if (payload.isRefreshing) R.string.weather_searching
+                            else R.string.weather_setup_title,
+                        ),
                         color = colors.onSurface,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.SemiBold,
                     )
                     Text(
-                        text = payload.errorMessage ?: "Toca para elegir tu ciudad o activar GPS",
+                        text = stringResource(
+                            payload.errorMessageRes ?: R.string.weather_setup_message,
+                        ),
                         color = colors.onSurfaceMuted,
                         fontSize = 11.sp,
                         maxLines = 2,
@@ -706,7 +754,7 @@ class WeatherFeatureRenderer(
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Refresh,
-                        contentDescription = "Reintentar",
+                        contentDescription = stringResource(R.string.weather_retry),
                         tint = colors.onSurface,
                         modifier = Modifier.size(16.dp),
                     )
@@ -754,7 +802,7 @@ class WeatherFeatureRenderer(
                 ) {
                     Icon(
                         imageVector = weatherIconFor(payload.condition),
-                        contentDescription = payload.condition.labelEs,
+                        contentDescription = stringResource(payload.condition.labelRes),
                         tint = weatherAccent,
                         modifier = Modifier.size(26.dp),
                     )
@@ -772,7 +820,7 @@ class WeatherFeatureRenderer(
                             modifier = Modifier.size(12.dp),
                         )
                         Text(
-                            text = payload.locationName,
+                            text = payload.locationName.ifBlank { stringResource(R.string.weather_location) },
                             color = colors.onSurfaceMuted,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Medium,
@@ -781,7 +829,7 @@ class WeatherFeatureRenderer(
                         )
                     }
                     Text(
-                        text = weatherConditionDescription(payload.weatherCode, payload.isDay),
+                        text = stringResource(weatherConditionDescriptionRes(payload.weatherCode, payload.isDay)),
                         color = colors.onSurface,
                         fontSize = 14.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -790,7 +838,11 @@ class WeatherFeatureRenderer(
                     )
                     if (payload.tempMaxC != null && payload.tempMinC != null) {
                         Text(
-                            text = "Máx ${payload.formatTemp(useF, payload.tempMaxC)} · Mín ${payload.formatTemp(useF, payload.tempMinC)}",
+                            text = stringResource(
+                                R.string.weather_temperature_range,
+                                payload.formatTemp(useF, payload.tempMaxC),
+                                payload.formatTemp(useF, payload.tempMinC),
+                            ),
                             style = TextStyle(fontFeatureSettings = "tnum"),
                             color = colors.onSurfaceMuted,
                             fontSize = 11.sp,
@@ -817,7 +869,10 @@ class WeatherFeatureRenderer(
             ) {
                 WeatherMetricPill(
                     icon = Icons.Rounded.DeviceThermostat,
-                    label = "Sens. ${payload.formatTemp(useF, payload.apparentTempC)}",
+                    label = stringResource(
+                        R.string.weather_feels_like,
+                        payload.formatTemp(useF, payload.apparentTempC),
+                    ),
                     modifier = Modifier.weight(1f),
                 )
                 WeatherMetricPill(
@@ -837,15 +892,16 @@ class WeatherFeatureRenderer(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
+                val locale = LocalConfiguration.current.locales[0] ?: Locale.getDefault()
+                val timeFormat = remember(locale) { SimpleDateFormat("HH:mm", locale) }
                 val timeLabel = if (payload.fetchedAtMs > 0L) {
-                    val fmt = SimpleDateFormat("HH:mm", Locale.getDefault())
-                    "Actualizado ${fmt.format(Date(payload.fetchedAtMs))}"
+                    stringResource(R.string.weather_updated, timeFormat.format(Date(payload.fetchedAtMs)))
                 } else {
-                    "Datos en vivo"
+                    stringResource(R.string.weather_live)
                 }
                 Text(
-                    text = payload.errorMessage ?: timeLabel,
-                    color = if (payload.errorMessage != null) Color(0xFFF59E0B) else colors.onSurfaceSubtle,
+                    text = payload.errorMessageRes?.let { stringResource(it) } ?: timeLabel,
+                    color = if (payload.errorMessageRes != null) Color(0xFFF59E0B) else colors.onSurfaceSubtle,
                     fontSize = 10.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -865,7 +921,7 @@ class WeatherFeatureRenderer(
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Refresh,
-                        contentDescription = "Actualizar clima",
+                        contentDescription = stringResource(R.string.weather_refresh),
                         tint = colors.onSurface,
                         modifier = Modifier
                             .size(15.dp)

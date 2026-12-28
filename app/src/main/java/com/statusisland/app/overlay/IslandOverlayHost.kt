@@ -24,12 +24,15 @@ import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.LifecycleOwner
@@ -40,9 +43,11 @@ import androidx.lifecycle.setViewTreeViewModelStoreOwner
 import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.statusisland.app.app.AppGraph
+import com.statusisland.app.core.locale.AppLanguage
 import com.statusisland.app.core.model.FeatureId
 import com.statusisland.app.core.model.IslandSettings
 import com.statusisland.app.core.ui.theme.StatusTheme
+import com.statusisland.app.R
 import com.statusisland.app.events.IslandUiState
 import com.statusisland.app.features.live.LiveNotificationClassifier
 import com.statusisland.app.island.IslandPresentation
@@ -302,6 +307,13 @@ internal class IslandOverlayHost(
 
     @Composable
     private fun OverlayRoot(renderSlot: IslandRenderSlot) {
+        val appLanguageTag by graph.appLanguageTag.collectAsStateWithLifecycle()
+        val localizedContext = remember(context, appLanguageTag) {
+            AppLanguage.localizedContext(context, appLanguageTag)
+        }
+        val localizedConfiguration = remember(localizedContext) {
+            localizedContext.resources.configuration
+        }
         val settings by graph.effectiveSettings.collectAsStateWithLifecycle()
         val liveUiState by graph.eventManager.uiState.collectAsStateWithLifecycle()
         val openTargetVisible by openTargetVisibleFlow.collectAsStateWithLifecycle()
@@ -314,12 +326,12 @@ internal class IslandOverlayHost(
             liveUiState
         }
 
-        val quickActions = remember(flashState.isOn) {
+        val quickActions = remember(flashState.isOn, localizedContext) {
             listOf(
                 IslandQuickAction(
                     id = "quick_flashlight",
                     featureId = FeatureId.FLASHLIGHT,
-                    label = "Linterna",
+                    label = localizedContext.getString(R.string.quick_action_flashlight),
                     icon = Icons.Rounded.FlashlightOn,
                     isActive = flashState.isOn,
                     onClick = { graph.flashlightModule.toggle() },
@@ -327,7 +339,7 @@ internal class IslandOverlayHost(
                 IslandQuickAction(
                     id = "quick_recorder",
                     featureId = FeatureId.RECORDER,
-                    label = "Grabar",
+                    label = localizedContext.getString(R.string.quick_action_record),
                     icon = Icons.Rounded.Mic,
                     onClick = {
                         LiveNotificationClassifier.openSystemRecorderApp(context)
@@ -337,7 +349,7 @@ internal class IslandOverlayHost(
                 IslandQuickAction(
                     id = "quick_timer",
                     featureId = FeatureId.TIMER,
-                    label = "Timer",
+                    label = localizedContext.getString(R.string.quick_action_timer),
                     icon = Icons.Rounded.Schedule,
                     onClick = {
                         LiveNotificationClassifier.openSystemClockTimer(context)
@@ -347,7 +359,7 @@ internal class IslandOverlayHost(
                 IslandQuickAction(
                     id = "quick_stopwatch",
                     featureId = FeatureId.STOPWATCH,
-                    label = "Crono",
+                    label = localizedContext.getString(R.string.quick_action_stopwatch),
                     icon = Icons.Rounded.Timer,
                     onClick = {
                         LiveNotificationClassifier.openSystemClockStopwatch(context)
@@ -357,7 +369,7 @@ internal class IslandOverlayHost(
                 IslandQuickAction(
                     id = "quick_volume",
                     featureId = FeatureId.VOLUME,
-                    label = "Volumen",
+                    label = localizedContext.getString(R.string.quick_action_volume),
                     icon = Icons.AutoMirrored.Rounded.VolumeUp,
                     onClick = {
                         graph.volumeModule.showCurrentInIsland()
@@ -375,64 +387,69 @@ internal class IslandOverlayHost(
         }
         if (!shouldRender) return
 
-        StatusTheme(accentColor = Color(settings.accentColorArgb)) {
-            val outerInteraction = remember { MutableInteractionSource() }
-            Box(
-                modifier = Modifier
-                    .then(
-                        if (isOpenSlot) {
-                            Modifier.fillMaxWidth()
+        CompositionLocalProvider(
+            LocalContext provides localizedContext,
+            LocalConfiguration provides localizedConfiguration,
+        ) {
+            StatusTheme(accentColor = Color(settings.accentColorArgb)) {
+                val outerInteraction = remember { MutableInteractionSource() }
+                Box(
+                    modifier = Modifier
+                        .then(
+                            if (isOpenSlot) {
+                                Modifier.fillMaxWidth()
+                            } else {
+                                Modifier.wrapContentSize(Alignment.TopCenter)
+                            },
+                        )
+                        .then(
+                            if (isOpenSlot && settings.tapOutsideToCollapse) {
+                                Modifier.clickable(
+                                    interactionSource = outerInteraction,
+                                    indication = null,
+                                    onClick = { graph.eventManager.collapse() },
+                                )
+                            } else {
+                                Modifier
+                            },
+                        )
+                        .padding(
+                            start = 6.dp,
+                            end = 6.dp,
+                            top = if (!isOpenSlot && isAccessibilityHost && settings.dockToTopEdge) 0.dp else 4.dp,
+                            bottom = 4.dp,
+                        ),
+                    contentAlignment = Alignment.TopCenter,
+                ) {
+                    StatusIslandContainer(
+                        uiState = uiState,
+                        settings = settings,
+                        registry = graph.featureRegistry,
+                        quickActions = quickActions,
+                        renderSlot = renderSlot,
+                        isOpenTargetVisible = if (isOpenSlot) openTargetVisible else true,
+                        onCloseAnimationFinished = if (isOpenSlot) {
+                            { finalizeOpenClose() }
                         } else {
-                            Modifier.wrapContentSize(Alignment.TopCenter)
+                            null
+                        },
+                        onToggleExpand = { graph.eventManager.toggleExpanded() },
+                        onOpenStack = { graph.eventManager.openStack() },
+                        onCollapse = { graph.eventManager.collapse() },
+                        onDismissEvent = { id -> graph.eventManager.dismissEvent(id) },
+                        onHideIsland = { graph.eventManager.hideTemporarily() },
+                        onInteract = { graph.eventManager.notifyInteraction() },
+                        onNextEvent = { graph.eventManager.selectNextEvent() },
+                        onPreviousEvent = { graph.eventManager.selectPreviousEvent() },
+                        onSelectEvent = { id ->
+                            if (uiState.presentation == IslandPresentation.STACKED) {
+                                graph.eventManager.selectEventAndExpand(id)
+                            } else {
+                                graph.eventManager.selectEvent(id)
+                            }
                         },
                     )
-                    .then(
-                        if (isOpenSlot && settings.tapOutsideToCollapse) {
-                            Modifier.clickable(
-                                interactionSource = outerInteraction,
-                                indication = null,
-                                onClick = { graph.eventManager.collapse() },
-                            )
-                        } else {
-                            Modifier
-                        },
-                    )
-                    .padding(
-                        start = 6.dp,
-                        end = 6.dp,
-                        top = if (!isOpenSlot && isAccessibilityHost && settings.dockToTopEdge) 0.dp else 4.dp,
-                        bottom = 4.dp,
-                    ),
-                contentAlignment = Alignment.TopCenter,
-            ) {
-                StatusIslandContainer(
-                    uiState = uiState,
-                    settings = settings,
-                    registry = graph.featureRegistry,
-                    quickActions = quickActions,
-                    renderSlot = renderSlot,
-                    isOpenTargetVisible = if (isOpenSlot) openTargetVisible else true,
-                    onCloseAnimationFinished = if (isOpenSlot) {
-                        { finalizeOpenClose() }
-                    } else {
-                        null
-                    },
-                    onToggleExpand = { graph.eventManager.toggleExpanded() },
-                    onOpenStack = { graph.eventManager.openStack() },
-                    onCollapse = { graph.eventManager.collapse() },
-                    onDismissEvent = { id -> graph.eventManager.dismissEvent(id) },
-                    onHideIsland = { graph.eventManager.hideTemporarily() },
-                    onInteract = { graph.eventManager.notifyInteraction() },
-                    onNextEvent = { graph.eventManager.selectNextEvent() },
-                    onPreviousEvent = { graph.eventManager.selectPreviousEvent() },
-                    onSelectEvent = { id ->
-                        if (uiState.presentation == IslandPresentation.STACKED) {
-                            graph.eventManager.selectEventAndExpand(id)
-                        } else {
-                            graph.eventManager.selectEvent(id)
-                        }
-                    },
-                )
+                }
             }
         }
     }

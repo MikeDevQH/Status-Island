@@ -1,9 +1,12 @@
 package com.statusisland.app.settings
 
 import android.app.Application
+import android.content.Context
 import android.provider.Settings
+import androidx.annotation.StringRes
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.statusisland.app.R
 import com.statusisland.app.app.StatusIslandApplication
 import com.statusisland.app.core.model.DynamicColorMode
 import com.statusisland.app.core.model.FeatureId
@@ -31,13 +34,13 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-enum class PreviewSample(val label: String) {
-    MEDIA("Música"),
-    RECORDER("Grabación"),
-    BATTERY("Batería"),
-    TIMER("Temporizador"),
-    VOLUME("Volumen"),
-    WEATHER("Clima"),
+enum class PreviewSample(@param:StringRes val labelRes: Int) {
+    MEDIA(R.string.preview_sample_media),
+    RECORDER(R.string.preview_sample_recorder),
+    BATTERY(R.string.preview_sample_battery),
+    TIMER(R.string.preview_sample_timer),
+    VOLUME(R.string.preview_sample_volume),
+    WEATHER(R.string.preview_sample_weather),
 }
 
 class SettingsViewModel(application: Application) : AndroidViewModel(application) {
@@ -90,6 +93,14 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
         if (current.isIslandEnabled && Settings.canDrawOverlays(app)) {
             IslandOverlayService.start(app)
         }
+    }
+
+    fun refreshAppLanguage(context: Context) {
+        graph.refreshAppLanguage(context)
+    }
+
+    fun setAppLanguage(languageTag: String) {
+        graph.setAppLanguage(app, languageTag)
     }
 
     fun setIslandEnabled(enabled: Boolean) {
@@ -409,7 +420,7 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
                 title = "Midnight",
                 artist = "Synthwave Collective",
                 album = "Orbit",
-                appName = "Reproductor",
+                appName = "",
                 packageName = app.packageName,
                 artwork = null,
                 appIcon = null,
@@ -430,10 +441,10 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
                 kind = MirroredLiveKind.RECORDER,
                 key = "preview_rec",
                 packageName = "com.sec.android.app.voicenote",
-                appName = "Grabadora",
+                appName = "",
                 appIcon = null,
-                title = "Grabando",
-                subtitle = "Nota de voz",
+                title = "",
+                subtitle = "",
                 usesChronometer = false,
                 isCountDown = false,
                 baseTimeWallMs = 0L,
@@ -448,12 +459,12 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
                 percentage = 76,
                 isCharging = true,
                 isFull = false,
-                chargeSource = "Carga rápida AC",
+                chargeSourceRes = R.string.battery_source_ac,
                 temperatureCelsius = 31.5f,
                 voltageVolts = 4.10f,
                 estimatedWatts = 24.0f,
                 timeRemainingMinutes = 45,
-                healthLabel = "Buena",
+                healthLabelRes = R.string.battery_health_good,
                 isPlugBurst = true,
             )
             IslandEvent(
@@ -477,9 +488,9 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
                 kind = MirroredLiveKind.TIMER,
                 key = "preview_timer",
                 packageName = "com.sec.android.app.clockpackage",
-                appName = "Reloj",
+                appName = "",
                 appIcon = null,
-                title = "Temporizador",
+                title = "",
                 subtitle = "03:05",
                 usesChronometer = false,
                 isCountDown = true,
@@ -514,7 +525,7 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
                 weatherCode = 0,
                 isDay = true,
                 condition = WeatherCondition.CLEAR_DAY,
-                locationName = "Vista previa",
+                locationName = "",
                 latitude = 0.0,
                 longitude = 0.0,
                 fetchedAtMs = System.currentTimeMillis(),

@@ -33,11 +33,13 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.statusisland.app.app.StatusIslandApplication
+import com.statusisland.app.R
 import com.statusisland.app.core.model.FeatureId
 import com.statusisland.app.core.model.IslandSettings
 import com.statusisland.app.core.ui.theme.LocalIslandColors
@@ -450,7 +452,11 @@ class NotificationFeatureRenderer(
                         fontWeight = FontWeight.SemiBold,
                     )
                     Text(
-                        text = if (payload.hideContent) "Notificación privada" else payload.title,
+                        text = if (payload.hideContent) {
+                            stringResource(R.string.notification_private)
+                        } else {
+                            payload.title
+                        },
                         color = colors.onSurface,
                         fontSize = 15.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -464,7 +470,7 @@ class NotificationFeatureRenderer(
 
             Text(
                 text = if (payload.hideContent) {
-                    "Contenido oculto por privacidad (configurable en Ajustes)"
+                    stringResource(R.string.notification_private_description)
                 } else {
                     payload.bigText.ifBlank { payload.text }
                 },
@@ -499,7 +505,7 @@ class NotificationFeatureRenderer(
                             modifier = Modifier.size(16.dp),
                         )
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Abrir", fontSize = 12.sp)
+                        Text(stringResource(R.string.notification_open), fontSize = 12.sp)
                     }
                 }
 
@@ -519,7 +525,11 @@ class NotificationFeatureRenderer(
                             modifier = Modifier.size(16.dp),
                         )
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Descartar", color = colors.onSurface, fontSize = 12.sp)
+                        Text(
+                            stringResource(R.string.notification_dismiss),
+                            color = colors.onSurface,
+                            fontSize = 12.sp,
+                        )
                     }
                 }
             }

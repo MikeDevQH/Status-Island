@@ -9,6 +9,7 @@ import android.media.AudioManager
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import androidx.annotation.StringRes
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -39,11 +40,13 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import com.statusisland.app.R
 import com.statusisland.app.core.model.FeatureId
 import com.statusisland.app.core.model.IslandSettings
 import com.statusisland.app.core.ui.theme.LocalIslandColors
@@ -61,7 +64,7 @@ data class VolumePayload(
     val currentVolume: Int,
     val maxVolume: Int,
     val isMuted: Boolean,
-    val streamLabel: String = "Multimedia",
+    @param:StringRes val streamLabelRes: Int = R.string.volume_stream_media,
 ) : IslandPayload {
     val percentage: Int
         get() = if (maxVolume > 0) ((currentVolume * 100f) / maxVolume).roundToInt() else 0
@@ -237,7 +240,7 @@ class VolumeFeatureRenderer(
         }
         Icon(
             imageVector = icon,
-            contentDescription = "Volumen",
+            contentDescription = stringResource(R.string.volume_title),
             tint = if (payload.isMuted) colors.onSurfaceMuted else colors.accentOnSurface,
             modifier = Modifier.size(settings.iconSizeDp.dp),
         )
@@ -248,7 +251,7 @@ class VolumeFeatureRenderer(
         val payload = event.payload as? VolumePayload ?: return
         val colors = LocalIslandColors.current
         Text(
-            text = if (payload.isMuted) "Silencio" else "${payload.percentage}%",
+            text = if (payload.isMuted) stringResource(R.string.volume_muted) else "${payload.percentage}%",
             style = TextStyle(fontFeatureSettings = "tnum"),
             color = colors.onSurface,
             fontSize = 12.sp,
@@ -286,13 +289,16 @@ class VolumeFeatureRenderer(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = "Volumen ${payload.streamLabel}",
+                        text = stringResource(
+                            R.string.volume_stream,
+                            stringResource(payload.streamLabelRes),
+                        ),
                         color = colors.onSurface,
                         fontSize = 15.sp,
                         fontWeight = FontWeight.SemiBold,
                     )
                     Text(
-                        text = if (payload.isMuted) "Silencio" else "${payload.percentage}%",
+                        text = if (payload.isMuted) stringResource(R.string.volume_muted) else "${payload.percentage}%",
                         style = TextStyle(fontFeatureSettings = "tnum"),
                         color = colors.onSurfaceMuted,
                         fontSize = 12.sp,
@@ -369,7 +375,7 @@ class VolumeFeatureRenderer(
                         payload.percentage < 70 -> Icons.AutoMirrored.Rounded.VolumeDown
                         else -> Icons.AutoMirrored.Rounded.VolumeUp
                     },
-                    contentDescription = "Silenciar",
+                    contentDescription = stringResource(R.string.volume_mute),
                     tint = if (payload.isMuted) colors.onSurface else colors.onAccent,
                     modifier = Modifier.size(22.dp),
                 )

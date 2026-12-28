@@ -2,7 +2,7 @@ package com.statusisland.app.app
 
 import android.Manifest
 import android.os.Bundle
-import androidx.activity.ComponentActivity
+import androidx.appcompat.app.AppCompatActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
@@ -19,7 +19,7 @@ import com.statusisland.app.core.ui.theme.StatusTheme
 import com.statusisland.app.settings.StatusSettingsScreen
 import com.statusisland.app.settings.SettingsViewModel
 
-class MainActivity : ComponentActivity() {
+class MainActivity : AppCompatActivity() {
 
     private val viewModel: SettingsViewModel by viewModels()
 
@@ -32,7 +32,10 @@ class MainActivity : ComponentActivity() {
             DisposableEffect(lifecycleOwner) {
                 val observer = LifecycleEventObserver { _, event ->
                     when (event) {
-                        Lifecycle.Event.ON_RESUME -> viewModel.refreshPermissionsAndOverlay()
+                        Lifecycle.Event.ON_RESUME -> {
+                            viewModel.refreshAppLanguage(this@MainActivity)
+                            viewModel.refreshPermissionsAndOverlay()
+                        }
                         Lifecycle.Event.ON_STOP -> viewModel.clearLiveDraft()
                         else -> Unit
                     }
