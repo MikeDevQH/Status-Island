@@ -72,7 +72,7 @@ Está diseñada bajo una estética **monocromática por defecto (negro y blanco)
 También puedes instalarlo por ADB:
 
 ```bash
-adb install -r Status-Island-v1.0.0.apk
+adb install -r Status-Island-v1.1.0.apk
 ```
 
 ---
