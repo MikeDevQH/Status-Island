@@ -4,7 +4,7 @@ enum class FeatureId(
     val title: String,
     val subtitle: String,
 ) {
-    MEDIA("Música y videos", "Muestra la canción que suena con portada, progreso y botones"),
+    MEDIA("Música y videos", "Muestra lo que se reproduce con portada, progreso y botones"),
     WEATHER("Clima", "Muestra la temperatura y el icono del tiempo siempre a la vista"),
     BATTERY("Batería y carga", "Avisa al conectar el cargador y muestra el nivel de batería"),
     VOLUME("Volumen", "Controla el volumen multimedia desde la isla"),
@@ -76,6 +76,7 @@ data class IslandSettings(
     val keepExpandedOnInteraction: Boolean = true,
     val showCollapsedProgressRing: Boolean = true,
     val islandStyle: IslandStyle = IslandStyle.LIQUID_GLASS,
+    val expandedIslandStyle: IslandStyle = IslandStyle.LIQUID_GLASS,
     val showWhenIdle: Boolean = false,
     val hideInLandscape: Boolean = true,
     val hideNotificationContent: Boolean = false,
@@ -133,11 +134,21 @@ data class IslandSettings(
             }
         }
         val collapsed = effectiveCollapsedCornersDp()
-        return IslandCornerRadii(
+        val scaled = IslandCornerRadii(
             topStart = scaleCorner(collapsed.topStart),
             topEnd = scaleCorner(collapsed.topEnd),
             bottomEnd = scaleCorner(collapsed.bottomEnd),
             bottomStart = scaleCorner(collapsed.bottomStart),
+        )
+        if (!dockToTopEdge) return scaled
+        // When docked flush at the top edge, the expanded card floats cleanly below
+        // the top bezel so all four corners should stay smoothly rounded.
+        val minFloatingCorner = 22f
+        return IslandCornerRadii(
+            topStart = maxOf(scaled.topStart, scaled.bottomStart, minFloatingCorner),
+            topEnd = maxOf(scaled.topEnd, scaled.bottomEnd, minFloatingCorner),
+            bottomEnd = maxOf(scaled.bottomEnd, minFloatingCorner),
+            bottomStart = maxOf(scaled.bottomStart, minFloatingCorner),
         )
     }
 }

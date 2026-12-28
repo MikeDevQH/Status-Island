@@ -182,6 +182,7 @@ fun StatusSettingsScreen(
     var openSystemCard by rememberSaveable { mutableStateOf(false) }
     var openColorsCard by rememberSaveable { mutableStateOf(true) }
     var openFinishCard by rememberSaveable { mutableStateOf(false) }
+    var finishTargetTab by rememberSaveable { mutableIntStateOf(0) } // 0 = collapsed, 1 = expanded
     var openGeometryCard by rememberSaveable { mutableStateOf(false) }
     var openAnimationCard by rememberSaveable { mutableStateOf(true) }
     var openGesturesCard by rememberSaveable { mutableStateOf(false) }
@@ -754,10 +755,21 @@ fun StatusSettingsScreen(
                     }
 
                     item(key = "style_selector", contentType = "card") {
+                        val finishSummary = if (settings.islandStyle == settings.expandedIslandStyle) {
+                            settings.islandStyle.label
+                        } else {
+                            "${settings.islandStyle.label} · ${settings.expandedIslandStyle.label}"
+                        }
+                        val editingExpanded = finishTargetTab == 1
+                        val activeFinishStyle = if (editingExpanded) {
+                            settings.expandedIslandStyle
+                        } else {
+                            settings.islandStyle
+                        }
                         CollapsibleSectionCard(
                             icon = Icons.Rounded.AutoAwesome,
                             title = "Acabado visual",
-                            summary = settings.islandStyle.label,
+                            summary = finishSummary,
                             badgeText = "Al instante",
                             badgeColor = MaterialTheme.colorScheme.onSurfaceVariant,
                             expanded = openFinishCard,
@@ -770,12 +782,50 @@ fun StatusSettingsScreen(
                                 onCheckedChange = viewModel::setShowCollapsedProgressRing,
                             )
                             HorizontalDivider(color = Color.White.copy(alpha = 0.05f))
+                            Text(
+                                text = "Elige un estilo distinto para cuando está pequeña y cuando la abres.",
+                                fontSize = 11.5.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(Color.White.copy(alpha = 0.05f))
+                                    .padding(4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                CornerPresetChip(
+                                    label = "Pequeña",
+                                    selected = !editingExpanded,
+                                    onClick = {
+                                        finishTargetTab = 0
+                                        if (previewExpanded) viewModel.collapsePreview()
+                                    },
+                                    modifier = Modifier.weight(1f),
+                                )
+                                CornerPresetChip(
+                                    label = "Abierta",
+                                    selected = editingExpanded,
+                                    onClick = {
+                                        finishTargetTab = 1
+                                        if (!previewExpanded) viewModel.togglePreviewExpanded()
+                                    },
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
                             IslandStyle.entries.forEach { style ->
                                 StyleFinishOptionRow(
                                     style = style,
-                                    selected = settings.islandStyle == style,
+                                    selected = activeFinishStyle == style,
                                     accentColor = primary,
-                                    onClick = { viewModel.setIslandStyle(style) },
+                                    onClick = {
+                                        if (editingExpanded) {
+                                            viewModel.setExpandedIslandStyle(style)
+                                        } else {
+                                            viewModel.setIslandStyle(style)
+                                        }
+                                    },
                                 )
                             }
                         }
@@ -1456,8 +1506,8 @@ fun StatusSettingsScreen(
                                                         )
                                                         HorizontalDivider(color = Color.White.copy(alpha = 0.05f))
                                                         SwitchSettingRow(
-                                                            title = "Mostrar nombre de la canción",
-                                                            subtitle = "Enseña el título mientras la isla está pequeña",
+                                                            title = "Mostrar título en reproducción",
+                                                            subtitle = "Enseña el título de la música, video o audio mientras la isla está pequeña",
                                                             checked = settings.showMediaTitleInCollapsed,
                                                             onCheckedChange = viewModel::setShowMediaTitleInCollapsed,
                                                         )

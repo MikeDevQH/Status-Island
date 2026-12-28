@@ -53,12 +53,15 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathMeasure
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -71,7 +74,9 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.statusisland.app.core.model.DynamicColorMode
@@ -127,6 +132,7 @@ private fun perAppAccentFor(event: IslandEvent): Color = when (event.featureId) 
 private fun resolveEventColors(
     event: IslandEvent?,
     settings: IslandSettings,
+    style: IslandStyle,
 ): IslandColors {
     val isPerApp = settings.dynamicColorMode == DynamicColorMode.PER_APP && event != null
     val baseBg = if (isPerApp) Color(0xFF000000) else Color(settings.backgroundColorArgb)
@@ -140,7 +146,7 @@ private fun resolveEventColors(
         baseBg
     }
 
-    val finalAlpha = when (settings.islandStyle) {
+    val finalAlpha = when (style) {
         IslandStyle.LIQUID_GLASS -> (settings.transparency * 0.84f).coerceIn(0.42f, 0.90f)
         IslandStyle.FROST_CAPSULE -> (settings.transparency * 0.72f).coerceIn(0.48f, 0.82f)
         IslandStyle.PURE_BORDERLESS -> settings.transparency
@@ -152,6 +158,30 @@ private fun resolveEventColors(
         background = tintedBg.copy(alpha = finalAlpha),
         accent = effectiveAccent,
     )
+}
+
+internal data class SidePeekVisibility(
+    val showLeft: Boolean,
+    val showRight: Boolean,
+)
+
+/**
+ * Determines which outer side peeks should appear for the collapsed pill when 2+ apps are active,
+ * keeping the center cutout area completely unobstructed.
+ */
+internal fun computeCollapsedSidePeeks(
+    activeCount: Int,
+    activeIndex: Int,
+): SidePeekVisibility = when {
+    activeCount <= 1 -> SidePeekVisibility(showLeft = false, showRight = false)
+    activeCount == 2 -> {
+        if (activeIndex <= 0) {
+            SidePeekVisibility(showLeft = false, showRight = true)
+        } else {
+            SidePeekVisibility(showLeft = true, showRight = false)
+        }
+    }
+    else -> SidePeekVisibility(showLeft = true, showRight = true)
 }
 
 internal fun surfaceBorderFor(
@@ -508,6 +538,8 @@ fun StatusIslandContainer(
         bottomStart = currentCorners.bottomStart.dp,
     )
 
+    val activeStyle = if (isExpanded) settings.expandedIslandStyle else settings.islandStyle
+
     // Key remember on media cover/app accents AND title so cover color updates live on EVERY song!
     val mediaPayload = primaryEvent?.payload as? MediaPayload
     val notifPayload = primaryEvent?.payload as? NotificationPayload
@@ -527,9 +559,9 @@ fun StatusIslandContainer(
         settings.accentColorArgb,
         settings.dynamicColorMode,
         settings.transparency,
-        settings.islandStyle,
+        activeStyle,
     ) {
-        resolveEventColors(primaryEvent, settings)
+        resolveEventColors(primaryEvent, settings, activeStyle)
     }
 
     val collapsedProgress = if (
@@ -550,7 +582,7 @@ fun StatusIslandContainer(
         null
     } else {
         surfaceBorderFor(
-            style = settings.islandStyle,
+            style = activeStyle,
             colors = islandColors,
             isOpen = isOpen,
             hasProgressRing = collapsedProgress != null,
@@ -642,33 +674,63 @@ fun StatusIslandContainer(
                     }
                 }
                 val (shadowElev, shadowAmbient, shadowSpot) = shadowForStyle(
-                    style = settings.islandStyle,
+                    style = activeStyle,
                     colors = islandColors,
                     isOpen = isExpanded,
                 )
-                Surface(
-                    modifier = Modifier
-                        .then(
-                            if (isExpanded) {
-                                Modifier.islandExpansionTransform(
-                                    progress = { expandProgress.value },
-                                    settings = settings,
-                                    isCard = true,
-                                )
-                            } else {
-                                Modifier.graphicsLayer {
-                                    scaleX = pressScale.value
-                                    scaleY = pressScale.value
-                                    transformOrigin = TransformOrigin(0.5f, 0.5f)
-                                }
-                            },
+                val activeCount = uiState.activeEvents.size
+                val currentIdx = uiState.activeIndex.coerceAtLeast(0)
+                val sidePeeks = if (!isExpanded && primaryEvent != null && settings.swipeSidesToSwitchEnabled) {
+                    computeCollapsedSidePeeks(activeCount = activeCount, activeIndex = currentIdx)
+                } else {
+                    SidePeekVisibility(showLeft = false, showRight = false)
+                }
+                val wingWidthDp = 10.dp
+                val hasAnySideWing = sidePeeks.showLeft || sidePeeks.showRight
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                    modifier = Modifier.graphicsLayer {
+                        if (!isExpanded) {
+                            scaleX = pressScale.value
+                            scaleY = pressScale.value
+                            transformOrigin = TransformOrigin(0.5f, 0.5f)
+                        }
+                    },
+                ) {
+                    if (sidePeeks.showLeft) {
+                        CollapsedSidePeekWing(
+                            style = activeStyle,
+                            colors = islandColors,
+                            corners = currentCorners,
+                            pillHeightDp = settings.collapsedHeightDp,
+                            isLeft = true,
+                            onClick = onPreviousEvent,
                         )
-                        .shadow(
-                            elevation = shadowElev,
-                            shape = shape,
-                            ambientColor = shadowAmbient,
-                            spotColor = shadowSpot,
-                        )
+                    } else if (hasAnySideWing) {
+                        // Mirror empty space so the pill stays dead-center over the camera cutout
+                        Spacer(modifier = Modifier.width(wingWidthDp))
+                    }
+
+                    Surface(
+                        modifier = Modifier
+                            .then(
+                                if (isExpanded) {
+                                    Modifier.islandExpansionTransform(
+                                        progress = { expandProgress.value },
+                                        settings = settings,
+                                        isCard = true,
+                                    )
+                                } else {
+                                    Modifier
+                                },
+                            )
+                            .shadow(
+                                elevation = shadowElev,
+                                shape = shape,
+                                ambientColor = shadowAmbient,
+                                spotColor = shadowSpot,
+                            )
                         .then(
                             if (collapsedProgress != null) {
                                 Modifier.progressPillBorder(
@@ -799,7 +861,7 @@ fun StatusIslandContainer(
                     Box(
                         modifier = Modifier
                             .islandSurfaceFinish(
-                                style = settings.islandStyle,
+                                style = activeStyle,
                                 colors = islandColors,
                                 isOpen = isExpanded,
                             ),
@@ -807,7 +869,6 @@ fun StatusIslandContainer(
                         if (!isExpanded || primaryEvent == null) {
                             CollapsedIslandContent(
                                 primaryEvent = primaryEvent,
-                                activeEvents = uiState.activeEvents,
                                 settings = settings,
                                 registry = registry,
                             )
@@ -823,6 +884,20 @@ fun StatusIslandContainer(
                                 onSelectEvent = onSelectEvent,
                             )
                         }
+                    }
+                    }
+
+                    if (sidePeeks.showRight) {
+                        CollapsedSidePeekWing(
+                            style = activeStyle,
+                            colors = islandColors,
+                            corners = currentCorners,
+                            pillHeightDp = settings.collapsedHeightDp,
+                            isLeft = false,
+                            onClick = onNextEvent,
+                        )
+                    } else if (hasAnySideWing) {
+                        Spacer(modifier = Modifier.width(wingWidthDp))
                     }
                 }
             }
@@ -1105,11 +1180,12 @@ private fun StackedDeckContainer(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 events.forEachIndexed { idx, item ->
-                    val cardColors = resolveEventColors(item, settings)
+                    val expandedStyle = settings.expandedIslandStyle
+                    val cardColors = resolveEventColors(item, settings, expandedStyle)
                     val cardShape = RoundedCornerShape(26.dp)
                     CompositionLocalProvider(LocalIslandColors provides cardColors) {
                         val (cardElev, cardAmbient, cardSpot) = shadowForStyle(
-                            style = settings.islandStyle,
+                            style = expandedStyle,
                             colors = cardColors,
                             isOpen = true,
                         )
@@ -1130,7 +1206,7 @@ private fun StackedDeckContainer(
                             shape = cardShape,
                             color = cardColors.background,
                             border = surfaceBorderFor(
-                                style = settings.islandStyle,
+                                style = expandedStyle,
                                 colors = cardColors,
                                 isOpen = true,
                                 hasProgressRing = false,
@@ -1139,7 +1215,7 @@ private fun StackedDeckContainer(
                             Box(
                                 modifier = Modifier
                                     .islandSurfaceFinish(
-                                        style = settings.islandStyle,
+                                        style = expandedStyle,
                                         colors = cardColors,
                                         isOpen = true,
                                     )
@@ -1215,11 +1291,12 @@ private fun StackedDeckContainer(
         }
 
         if (availableQuickActions.isNotEmpty()) {
-            val dockColors = LocalIslandColors.current
+            val dockStyle = settings.expandedIslandStyle
+            val dockColors = resolveEventColors(null, settings, dockStyle)
             val dockShape = RoundedCornerShape(24.dp)
             val dockIndex = (events.size + 1).coerceAtMost(3)
             val (dockElev, dockAmbient, dockSpot) = shadowForStyle(
-                style = settings.islandStyle,
+                style = dockStyle,
                 colors = dockColors,
                 isOpen = true,
             )
@@ -1237,7 +1314,7 @@ private fun StackedDeckContainer(
                 shape = dockShape,
                 color = dockColors.background,
                 border = surfaceBorderFor(
-                    style = settings.islandStyle,
+                    style = dockStyle,
                     colors = dockColors,
                     isOpen = true,
                     hasProgressRing = false,
@@ -1246,7 +1323,7 @@ private fun StackedDeckContainer(
                 Column(
                     modifier = Modifier
                         .islandSurfaceFinish(
-                            style = settings.islandStyle,
+                            style = dockStyle,
                             colors = dockColors,
                             isOpen = true,
                         )
@@ -1325,73 +1402,248 @@ private fun StackedDeckContainer(
     }
 }
 
+/**
+ * Builds a closed curved bracket `(` / `)` shape that follows the collapsed pill's rounded side contour
+ * with uniform thickness and semicircular caps, so any [Surface] background, border, and finish
+ * renders identically to the active island style.
+ */
+internal fun buildCurvedSidePeekPath(
+    widthPx: Float,
+    heightPx: Float,
+    thicknessPx: Float,
+    topCurveFactor: Float,
+    bottomCurveFactor: Float,
+    isLeft: Boolean,
+): Path {
+    val capR = (thicknessPx * 0.5f).coerceAtLeast(1f)
+    val verticalPad = (heightPx * 0.14f).coerceAtLeast(capR)
+    val yTop = (verticalPad + capR).coerceAtMost(heightPx * 0.45f)
+    val yBot = (heightPx - verticalPad - capR).coerceAtLeast(heightPx * 0.55f)
+    val yMid = (yTop + yBot) * 0.5f
+
+    val xOuter = (widthPx - capR - 0.6f).coerceAtLeast(capR)
+    val maxBend = (xOuter - capR - 0.6f).coerceAtLeast(0f)
+    val xTop = xOuter - maxBend * topCurveFactor.coerceIn(0f, 1f)
+    val xBot = xOuter - maxBend * bottomCurveFactor.coerceIn(0f, 1f)
+
+    // Sample smooth quadratic Bezier centerline with a strictly vertical tangent at yMid
+    // so the outer contour stays cleanly convex and never overshoots widthPx.
+    val segments = 12
+    val centerX = FloatArray(segments + 1)
+    val centerY = FloatArray(segments + 1)
+    for (i in 0..segments) {
+        val u = i.toFloat() / segments.toFloat()
+        if (u <= 0.5f) {
+            val t = u * 2f
+            val inv = 1f - t
+            val cy = yTop + (yMid - yTop) * 0.42f
+            centerX[i] = inv * inv * xTop + 2f * inv * t * xOuter + t * t * xOuter
+            centerY[i] = inv * inv * yTop + 2f * inv * t * cy + t * t * yMid
+        } else {
+            val t = (u - 0.5f) * 2f
+            val inv = 1f - t
+            val cy = yMid + (yBot - yMid) * 0.58f
+            centerX[i] = inv * inv * xOuter + 2f * inv * t * xOuter + t * t * xBot
+            centerY[i] = inv * inv * yMid + 2f * inv * t * cy + t * t * yBot
+        }
+    }
+
+    val outerX = FloatArray(segments + 1)
+    val outerY = FloatArray(segments + 1)
+    val innerX = FloatArray(segments + 1)
+    val innerY = FloatArray(segments + 1)
+
+    for (i in 0..segments) {
+        val prev = (i - 1).coerceAtLeast(0)
+        val next = (i + 1).coerceAtMost(segments)
+        var tx = centerX[next] - centerX[prev]
+        var ty = centerY[next] - centerY[prev]
+        val len = kotlin.math.hypot(tx, ty).coerceAtLeast(0.001f)
+        tx /= len
+        ty /= len
+        // For downward tangent (ty > 0), right-hand outward normal is (ty, -tx)
+        val nx = ty
+        val ny = -tx
+        outerX[i] = centerX[i] + nx * capR
+        outerY[i] = centerY[i] + ny * capR
+        innerX[i] = centerX[i] - nx * capR
+        innerY[i] = centerY[i] - ny * capR
+    }
+
+    fun mapX(x: Float): Float = if (isLeft) widthPx - x else x
+
+    // End-cap semicircle control handle factor for a circular 180-degree arc
+    val k = 1.3333334f * capR
+    return Path().apply {
+        moveTo(mapX(outerX[0]), outerY[0])
+        for (i in 1..segments) {
+            lineTo(mapX(outerX[i]), outerY[i])
+        }
+        // Bottom rounded cap (from outer end to inner end following bottom tangent)
+        var btx = centerX[segments] - centerX[segments - 1]
+        var bty = centerY[segments] - centerY[segments - 1]
+        val blen = kotlin.math.hypot(btx, bty).coerceAtLeast(0.001f)
+        btx /= blen
+        bty /= blen
+        cubicTo(
+            mapX(outerX[segments] + btx * k),
+            outerY[segments] + bty * k,
+            mapX(innerX[segments] + btx * k),
+            innerY[segments] + bty * k,
+            mapX(innerX[segments]),
+            innerY[segments],
+        )
+        for (i in segments - 1 downTo 0) {
+            lineTo(mapX(innerX[i]), innerY[i])
+        }
+        // Top rounded cap (from inner start back to outer start opposing top tangent)
+        var ttx = centerX[0] - centerX[1]
+        var tty = centerY[0] - centerY[1]
+        val tlen = kotlin.math.hypot(ttx, tty).coerceAtLeast(0.001f)
+        ttx /= tlen
+        tty /= tlen
+        cubicTo(
+            mapX(innerX[0] + ttx * k),
+            innerY[0] + tty * k,
+            mapX(outerX[0] + ttx * k),
+            outerY[0] + tty * k,
+            mapX(outerX[0]),
+            outerY[0],
+        )
+        close()
+    }
+}
+
+private class CurvedSidePeekShape(
+    private val thicknessDp: Dp,
+    private val topCurveFactor: Float,
+    private val bottomCurveFactor: Float,
+    private val isLeft: Boolean,
+) : Shape {
+    override fun createOutline(
+        size: Size,
+        layoutDirection: LayoutDirection,
+        density: Density,
+    ): Outline {
+        val thicknessPx = with(density) { thicknessDp.toPx() }
+        return Outline.Generic(
+            buildCurvedSidePeekPath(
+                widthPx = size.width,
+                heightPx = size.height,
+                thicknessPx = thicknessPx,
+                topCurveFactor = topCurveFactor,
+                bottomCurveFactor = bottomCurveFactor,
+                isLeft = isLeft,
+            ),
+        )
+    }
+}
+
+@Composable
+private fun CollapsedSidePeekWing(
+    style: IslandStyle,
+    colors: IslandColors,
+    corners: IslandCornerRadii,
+    pillHeightDp: Float,
+    isLeft: Boolean,
+    onClick: () -> Unit,
+) {
+    val maxCorner = (pillHeightDp * 0.5f).coerceAtLeast(4f)
+    val topCurve = ((if (isLeft) corners.topStart else corners.topEnd) / maxCorner).coerceIn(0f, 1f)
+    val bottomCurve = ((if (isLeft) corners.bottomStart else corners.bottomEnd) / maxCorner).coerceIn(0f, 1f)
+    val wingShape = remember(topCurve, bottomCurve, isLeft) {
+        CurvedSidePeekShape(
+            thicknessDp = 4.6.dp,
+            topCurveFactor = topCurve,
+            bottomCurveFactor = bottomCurve,
+            isLeft = isLeft,
+        )
+    }
+    val (elev, ambient, spot) = shadowForStyle(style = style, colors = colors, isOpen = false)
+    val border = surfaceBorderFor(style = style, colors = colors, isOpen = false, hasProgressRing = false)
+    Surface(
+        modifier = Modifier
+            .width(10.dp)
+            .height(pillHeightDp.dp)
+            .shadow(
+                elevation = (elev * 0.7f),
+                shape = wingShape,
+                ambientColor = ambient,
+                spotColor = spot,
+            )
+            .clickable(onClick = onClick),
+        shape = wingShape,
+        color = colors.background,
+        border = border,
+    ) {
+        Box(
+            modifier = Modifier.islandSurfaceFinish(
+                style = style,
+                colors = colors,
+                isOpen = false,
+            ),
+        )
+    }
+}
+
 @Composable
 private fun CollapsedIslandContent(
     primaryEvent: IslandEvent?,
-    activeEvents: List<IslandEvent>,
     settings: IslandSettings,
     registry: FeatureRegistry,
 ) {
     val colors = LocalIslandColors.current
     val height = settings.collapsedHeightDp.dp
     val event = primaryEvent
-    run {
-        if (event == null) {
-            // Completely clean idle pill — no dot/bar indicator when no apps are active
+    if (event == null) {
+        // Completely clean idle pill — no dot/bar indicator when no apps are active
+        Box(
+            modifier = Modifier
+                .width(settings.collapsedWidthDp.coerceIn(84f, 300f).dp)
+                .height(height),
+        )
+    } else {
+        val renderer = registry.rendererFor(event.featureId)
+        val showCenterText = event.featureId == FeatureId.MEDIA && settings.showMediaTitleInCollapsed
+        val targetWidth = settings.collapsedWidthDp.coerceIn(84f, 300f).dp
+
+        Row(
+            modifier = Modifier
+                .width(targetWidth)
+                .height(height)
+                .padding(horizontal = 11.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = if (showCenterText) {
+                Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)
+            } else {
+                Arrangement.SpaceBetween
+            },
+        ) {
             Box(
-                modifier = Modifier
-                    .width(settings.collapsedWidthDp.coerceIn(84f, 300f).dp)
-                    .height(height),
-            )
-        } else {
-            val renderer = registry.rendererFor(event.featureId)
-            val isMediaWithTitle = event.featureId == FeatureId.MEDIA && settings.showMediaTitleInCollapsed
-            val targetWidth = settings.collapsedWidthDp.coerceIn(84f, 300f).dp
-
-            Row(
-                modifier = Modifier
-                    .width(targetWidth)
-                    .height(height)
-                    .padding(horizontal = 11.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = if (isMediaWithTitle) {
-                    Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)
-                } else {
-                    Arrangement.SpaceBetween
-                },
+                modifier = Modifier.weight(1f, fill = false),
+                contentAlignment = Alignment.CenterStart,
             ) {
-                Box(
-                    modifier = Modifier.weight(1f, fill = false),
-                    contentAlignment = Alignment.CenterStart,
-                ) {
-                    if (renderer != null) {
-                        renderer.CompactLeading(event = event, settings = settings)
-                    } else {
-                        Icon(
-                            imageVector = Icons.Rounded.AutoAwesome,
-                            contentDescription = null,
-                            tint = colors.accentOnSurface,
-                            modifier = Modifier.size(settings.iconSizeDp.dp),
-                        )
-                    }
+                if (renderer != null) {
+                    renderer.CompactLeading(event = event, settings = settings)
+                } else {
+                    Icon(
+                        imageVector = Icons.Rounded.AutoAwesome,
+                        contentDescription = null,
+                        tint = colors.accentOnSurface,
+                        modifier = Modifier.size(settings.iconSizeDp.dp),
+                    )
                 }
+            }
 
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    if (renderer != null) {
-                        renderer.CompactTrailing(event = event, settings = settings)
-                    }
-                    if (activeEvents.size > 1) {
-                        SwipeDotsIndicator(
-                            events = activeEvents,
-                            selectedId = event.id,
-                            accentColor = colors.accentOnSurface,
-                            inactiveColor = colors.onSurfaceSubtle,
-                            compact = true,
-                        )
-                    }
+            if (!showCenterText) {
+                // Keep the center area strictly empty so punch-hole / teardrop cameras
+                // never overlap the leading icon or trailing metric/waveform.
+                Spacer(modifier = Modifier.weight(1f))
+            }
+
+            Box(contentAlignment = Alignment.CenterEnd) {
+                if (renderer != null) {
+                    renderer.CompactTrailing(event = event, settings = settings)
                 }
             }
         }

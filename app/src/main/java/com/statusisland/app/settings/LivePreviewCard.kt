@@ -1,5 +1,7 @@
 package com.statusisland.app.settings
 
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -123,7 +125,18 @@ fun LiveIslandPreviewCard(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                if (!settings.dockToTopEdge) {
+                if (settings.dockToTopEdge) {
+                    val dockedOpenGap by animateDpAsState(
+                        targetValue = if (isExpanded || isStacked) {
+                            12.dp + settings.verticalOffsetDp.coerceAtLeast(0f).dp / 2.2f
+                        } else {
+                            0.dp
+                        },
+                        animationSpec = tween(durationMillis = settings.effectiveExpandDurationMs),
+                        label = "dockedPreviewOpenGap",
+                    )
+                    Spacer(modifier = Modifier.height(dockedOpenGap))
+                } else {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()

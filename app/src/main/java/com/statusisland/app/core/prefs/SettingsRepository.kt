@@ -61,6 +61,7 @@ class SettingsRepository(private val context: Context) {
         val SHOW_WHEN_IDLE = booleanPreferencesKey("show_when_idle")
         val HIDE_IN_LANDSCAPE = booleanPreferencesKey("hide_in_landscape")
         val ISLAND_STYLE = stringPreferencesKey("island_style")
+        val EXPANDED_ISLAND_STYLE = stringPreferencesKey("expanded_island_style")
         val HIDE_NOTIFICATION_CONTENT = booleanPreferencesKey("hide_notification_content")
         val SHOW_MEDIA_TITLE_IN_COLLAPSED = booleanPreferencesKey("show_media_title_in_collapsed")
         val SHOW_CHARGING_PULSE = booleanPreferencesKey("show_charging_pulse")
@@ -153,6 +154,9 @@ class SettingsRepository(private val context: Context) {
                 showWhenIdle = prefs[Keys.SHOW_WHEN_IDLE] ?: defaults.showWhenIdle,
                 hideInLandscape = prefs[Keys.HIDE_IN_LANDSCAPE] ?: defaults.hideInLandscape,
                 islandStyle = migrateIslandStyle(prefs[Keys.ISLAND_STYLE]) ?: defaults.islandStyle,
+                expandedIslandStyle = migrateIslandStyle(prefs[Keys.EXPANDED_ISLAND_STYLE])
+                    ?: migrateIslandStyle(prefs[Keys.ISLAND_STYLE])
+                    ?: defaults.expandedIslandStyle,
                 hideNotificationContent = prefs[Keys.HIDE_NOTIFICATION_CONTENT]
                     ?: defaults.hideNotificationContent,
                 showMediaTitleInCollapsed = prefs[Keys.SHOW_MEDIA_TITLE_IN_COLLAPSED]
@@ -351,6 +355,10 @@ class SettingsRepository(private val context: Context) {
 
     suspend fun setIslandStyle(style: IslandStyle) {
         context.statusIslandDataStore.edit { it[Keys.ISLAND_STYLE] = style.name }
+    }
+
+    suspend fun setExpandedIslandStyle(style: IslandStyle) {
+        context.statusIslandDataStore.edit { it[Keys.EXPANDED_ISLAND_STYLE] = style.name }
     }
 
     suspend fun setFeatureEnabled(featureId: FeatureId, enabled: Boolean) {

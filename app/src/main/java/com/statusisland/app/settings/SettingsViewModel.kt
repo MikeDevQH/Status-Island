@@ -299,6 +299,7 @@ class SettingsViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun setIslandStyle(style: IslandStyle) = viewModelScope.launch { repo.setIslandStyle(style) }
+    fun setExpandedIslandStyle(style: IslandStyle) = viewModelScope.launch { repo.setExpandedIslandStyle(style) }
     fun setFeatureEnabled(id: FeatureId, enabled: Boolean) = viewModelScope.launch { repo.setFeatureEnabled(id, enabled) }
     fun setShowMediaTitleInCollapsed(show: Boolean) = viewModelScope.launch { repo.setShowMediaTitleInCollapsed(show) }
     fun setHideNotificationContent(hide: Boolean) = viewModelScope.launch { repo.setHideNotificationContent(hide) }

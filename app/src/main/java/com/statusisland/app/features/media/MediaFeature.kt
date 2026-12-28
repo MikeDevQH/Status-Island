@@ -1,5 +1,6 @@
 package com.statusisland.app.features.media
 
+import android.animation.ValueAnimator
 import android.app.PendingIntent
 import android.content.ComponentName
 import android.content.Context
@@ -13,6 +14,7 @@ import android.media.session.MediaController
 import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
 import android.os.SystemClock
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -49,6 +51,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
@@ -63,6 +66,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.TextStyle
@@ -550,6 +554,31 @@ class MediaFeatureRenderer(
         val colors = LocalIslandColors.current
         val iconSize = settings.iconSizeDp.dp
         val art = payload.artwork ?: payload.appIcon
+        val reduceMotion = remember {
+            runCatching { !ValueAnimator.areAnimatorsEnabled() }.getOrDefault(false)
+        }
+        val spinAngle = remember(payload.sessionId) { Animatable(0f) }
+
+        LaunchedEffect(payload.isPlaying, reduceMotion, payload.sessionId) {
+            if (payload.isPlaying && !reduceMotion) {
+                while (true) {
+                    val start = spinAngle.value % 360f
+                    spinAngle.snapTo(start)
+                    spinAngle.animateTo(
+                        targetValue = start + 360f,
+                        animationSpec = tween(
+                            durationMillis = 8000,
+                            easing = LinearEasing,
+                        ),
+                    )
+                }
+            }
+        }
+
+        val spinModifier = Modifier.graphicsLayer {
+            rotationZ = spinAngle.value
+        }
+
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(7.dp),
@@ -561,12 +590,14 @@ class MediaFeatureRenderer(
                     contentScale = ContentScale.Crop,
                     modifier = Modifier
                         .size(iconSize + 5.dp)
+                        .then(spinModifier)
                         .clip(CircleShape),
                 )
             } else {
                 Box(
                     modifier = Modifier
                         .size(iconSize + 5.dp)
+                        .then(spinModifier)
                         .clip(CircleShape)
                         .background(colors.accent.copy(alpha = 0.22f)),
                     contentAlignment = Alignment.Center,

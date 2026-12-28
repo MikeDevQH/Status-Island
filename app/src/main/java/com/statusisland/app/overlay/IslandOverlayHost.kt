@@ -169,6 +169,7 @@ internal class IslandOverlayHost(
                         isAdded = isCollapsedAdded,
                         settings = settings,
                         fixedWidthPx = null,
+                        isOpenSlot = false,
                     )
 
                     if (shouldShowOpen) {
@@ -186,6 +187,7 @@ internal class IslandOverlayHost(
                             isAdded = isOpenAdded,
                             settings = settings,
                             fixedWidthPx = openWindowWidthPx(),
+                            isOpenSlot = true,
                         )
                     } else if (isOpenAdded && lastOpenUiStateFlow.value != null) {
                         // Animate collapse smoothly before detaching openView
@@ -227,7 +229,7 @@ internal class IslandOverlayHost(
     @SuppressLint("ClickableViewAccessibility")
     private fun attachCollapsedView() {
         detachCollapsedView()
-        val params = createBaseLayoutParams(currentSettings, fixedWidthPx = null)
+        val params = createBaseLayoutParams(currentSettings, fixedWidthPx = null, isOpenSlot = false)
         collapsedParams = params
 
         val composeView = ComposeView(context).apply {
@@ -258,7 +260,11 @@ internal class IslandOverlayHost(
     @SuppressLint("ClickableViewAccessibility")
     private fun attachOpenView() {
         detachOpenView()
-        val params = createBaseLayoutParams(currentSettings, fixedWidthPx = openWindowWidthPx())
+        val params = createBaseLayoutParams(
+            currentSettings,
+            fixedWidthPx = openWindowWidthPx(),
+            isOpenSlot = true,
+        )
         openParams = params
 
         val composeView = ComposeView(context).apply {
@@ -394,7 +400,7 @@ internal class IslandOverlayHost(
                     .padding(
                         start = 6.dp,
                         end = 6.dp,
-                        top = if (isAccessibilityHost && settings.dockToTopEdge) 0.dp else 4.dp,
+                        top = if (!isOpenSlot && isAccessibilityHost && settings.dockToTopEdge) 0.dp else 4.dp,
                         bottom = 4.dp,
                     ),
                 contentAlignment = Alignment.TopCenter,
@@ -434,6 +440,7 @@ internal class IslandOverlayHost(
     private fun createBaseLayoutParams(
         settings: IslandSettings,
         fixedWidthPx: Int?,
+        isOpenSlot: Boolean,
     ): WindowManager.LayoutParams {
         val flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
             WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL or
@@ -451,7 +458,7 @@ internal class IslandOverlayHost(
             gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
             windowAnimations = 0
             x = (settings.horizontalOffsetDp * context.resources.displayMetrics.density).roundToInt()
-            y = computeTopOffsetPx(settings)
+            y = computeTopOffsetPx(settings, isOpenSlot = isOpenSlot)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 layoutInDisplayCutoutMode =
                     WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
@@ -468,9 +475,10 @@ internal class IslandOverlayHost(
         isAdded: Boolean,
         settings: IslandSettings,
         fixedWidthPx: Int?,
+        isOpenSlot: Boolean,
     ) {
         if (view == null || params == null || !isAdded) return
-        val targetY = computeTopOffsetPx(settings)
+        val targetY = computeTopOffsetPx(settings, isOpenSlot = isOpenSlot)
         val targetX = (settings.horizontalOffsetDp * context.resources.displayMetrics.density).roundToInt()
         val targetWidth = fixedWidthPx ?: WindowManager.LayoutParams.WRAP_CONTENT
 
@@ -489,11 +497,16 @@ internal class IslandOverlayHost(
         }
     }
 
-    private fun computeTopOffsetPx(settings: IslandSettings): Int {
-        // ONLY flush to physical y = 0 on the Accessibility overlay layer!
+    private fun computeTopOffsetPx(
+        settings: IslandSettings,
+        isOpenSlot: Boolean,
+    ): Int {
+        // ONLY flush the collapsed pill to physical y = 0 on the Accessibility overlay layer!
         // Standard TYPE_APPLICATION_OVERLAY sits UNDER the status bar, so y = 0 there
         // gets covered by notifications and loses touch input completely.
-        if (isAccessibilityHost && settings.dockToTopEdge) return 0
+        // When expanded or stacked (isOpenSlot), always float cleanly below the top edge
+        // just like undocked mode.
+        if (!isOpenSlot && isAccessibilityHost && settings.dockToTopEdge) return 0
 
         val density = context.resources.displayMetrics.density
         val userOffsetPx = (settings.verticalOffsetDp * density).roundToInt()
@@ -520,7 +533,12 @@ internal class IslandOverlayHost(
             (statusHeight * 0.25f).roundToInt()
         }
 
-        return (safeTopPx + userOffsetPx).coerceAtLeast(0)
+        val baseOffset = (safeTopPx + userOffsetPx).coerceAtLeast(0)
+        return if (isOpenSlot && settings.dockToTopEdge) {
+            maxOf(baseOffset, (6f * density).roundToInt())
+        } else {
+            baseOffset
+        }
     }
 
     private fun detachCollapsedView() {
