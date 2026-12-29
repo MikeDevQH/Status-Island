@@ -8,6 +8,7 @@ import android.os.Build
 import android.provider.Settings
 import android.view.Gravity
 import android.view.MotionEvent
+import android.view.Surface
 import android.view.View
 import android.view.WindowInsets
 import android.view.WindowManager
@@ -89,6 +90,7 @@ internal class IslandOverlayHost(
     private val isLandscapeFlow = MutableStateFlow(
         context.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE,
     )
+    private val displayRotationFlow = MutableStateFlow(readDisplayRotation())
     private val openTargetVisibleFlow = MutableStateFlow(false)
     private val lastOpenUiStateFlow = MutableStateFlow<IslandUiState?>(null)
     private var collectJob: Job? = null
@@ -107,8 +109,15 @@ internal class IslandOverlayHost(
                 graph.liveDraftOverride,
                 graph.eventManager.uiState,
                 isLandscapeFlow,
+                displayRotationFlow,
                 StatusAccessibilityOverlayService.isConnected,
-            ) { saved, draft, uiState, isLandscape, accessibilityConnected ->
+            ) { values ->
+                @Suppress("UNCHECKED_CAST")
+                val saved = values[0] as IslandSettings
+                val draft = values[1] as IslandSettings?
+                val uiState = values[2] as IslandUiState
+                val isLandscape = values[3] as Boolean
+                val accessibilityConnected = values[5] as Boolean
                 HostSnapshot(
                     settings = draft ?: saved,
                     uiState = uiState,
@@ -156,7 +165,7 @@ internal class IslandOverlayHost(
                 if (shouldShow) {
                     val isDockedFlushNow = isAccessibilityHost && settings.dockToTopEdge
                     // When switching between floating and top-docked modes on the accessibility host,
-                    // recreate the window cleanly so OEM input/touch regions always refresh at y = 0.
+                    // recreate the windows cleanly so OEM input/touch regions always refresh at y = 0.
                     if (isAccessibilityHost && isCollapsedAdded && lastWasDockedFlush != isDockedFlushNow) {
                         detachAllViews()
                     }
@@ -165,9 +174,12 @@ internal class IslandOverlayHost(
                     if (collapsedView == null || !isCollapsedAdded) {
                         attachCollapsedView()
                     }
-                    // Keep collapsed window INVISIBLE (never removed/resized!) while the fixed-width
-                    // open window is on top so WindowManager never runs a sideways move animation.
-                    collapsedView?.visibility = if (shouldShowOpen) View.INVISIBLE else View.VISIBLE
+                    // Pre-attach the fixed-width open window as View.GONE so swipe-down / expand
+                    // opens instantly without WindowManager.addView IPC lag or cold Compose init.
+                    if (openView == null || !isOpenAdded) {
+                        attachOpenView(initialVisibility = if (shouldShowOpen) View.VISIBLE else View.GONE)
+                    }
+
                     updateWindowPosition(
                         view = collapsedView,
                         params = collapsedParams,
@@ -178,35 +190,49 @@ internal class IslandOverlayHost(
                     )
 
                     if (shouldShowOpen) {
-                        closeSafetyJob?.cancel()
-                        closeSafetyJob = null
-                        lastOpenUiStateFlow.value = uiState
-                        openTargetVisibleFlow.value = true
-                        if (openView == null || !isOpenAdded) {
-                            attachOpenView()
+                        if (isOpenAdded) {
+                            closeSafetyJob?.cancel()
+                            closeSafetyJob = null
+                            lastOpenUiStateFlow.value = uiState
+                            openTargetVisibleFlow.value = true
+                            updateWindowPosition(
+                                view = openView,
+                                params = openParams,
+                                isAdded = isOpenAdded,
+                                settings = settings,
+                                fixedWidthPx = openWindowWidthPx(),
+                                isOpenSlot = true,
+                            )
+                            openView?.visibility = View.VISIBLE
+                            // Only hide collapsed pill once the open window is guaranteed attached
+                            collapsedView?.visibility = View.INVISIBLE
+                        } else {
+                            // Defensive fallback: never leave both windows hidden if addView failed
+                            collapsedView?.visibility = View.VISIBLE
+                            graph.eventManager.collapse()
                         }
-                        openView?.visibility = View.VISIBLE
-                        updateWindowPosition(
-                            view = openView,
-                            params = openParams,
-                            isAdded = isOpenAdded,
-                            settings = settings,
-                            fixedWidthPx = openWindowWidthPx(),
-                            isOpenSlot = true,
-                        )
-                    } else if (isOpenAdded && lastOpenUiStateFlow.value != null) {
-                        // Animate collapse smoothly before detaching openView
+                    } else if (isOpenAdded && lastOpenUiStateFlow.value != null && openView?.visibility == View.VISIBLE) {
+                        // Animate collapse smoothly before hiding openView to GONE
                         if (openTargetVisibleFlow.value) {
                             openTargetVisibleFlow.value = false
                             closeSafetyJob?.cancel()
-                            val timeoutMs = settings.effectiveCollapseDurationMs.toLong() + 200L
+                            val timeoutMs = settings.effectiveCollapseDurationMs.toLong() + 180L
                             closeSafetyJob = scope.launch {
                                 delay(timeoutMs)
                                 finalizeOpenClose()
                             }
                         }
                     } else {
-                        detachOpenView()
+                        closeSafetyJob?.cancel()
+                        closeSafetyJob = null
+                        openTargetVisibleFlow.value = false
+                        lastOpenUiStateFlow.value = null
+                        if (isOpenAdded) {
+                            openView?.visibility = View.GONE
+                        }
+                        if (isCollapsedAdded) {
+                            collapsedView?.visibility = View.VISIBLE
+                        }
                     }
                 } else {
                     detachAllViews()
@@ -217,7 +243,17 @@ internal class IslandOverlayHost(
 
     fun onConfigurationChanged(newConfig: Configuration) {
         isLandscapeFlow.value = newConfig.orientation == Configuration.ORIENTATION_LANDSCAPE
+        displayRotationFlow.value = readDisplayRotation()
     }
+
+    private fun readDisplayRotation(): Int = runCatching {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            context.display?.rotation ?: Surface.ROTATION_0
+        } else {
+            @Suppress("DEPRECATION")
+            windowManager.defaultDisplay?.rotation ?: Surface.ROTATION_0
+        }
+    }.getOrDefault(Surface.ROTATION_0)
 
     fun stop() {
         collectJob?.cancel()
@@ -263,7 +299,7 @@ internal class IslandOverlayHost(
     }
 
     @SuppressLint("ClickableViewAccessibility")
-    private fun attachOpenView() {
+    private fun attachOpenView(initialVisibility: Int = View.GONE) {
         detachOpenView()
         val params = createBaseLayoutParams(
             currentSettings,
@@ -273,6 +309,7 @@ internal class IslandOverlayHost(
         openParams = params
 
         val composeView = ComposeView(context).apply {
+            visibility = initialVisibility
             setViewTreeLifecycleOwner(lifecycleOwner)
             setViewTreeViewModelStoreOwner(viewModelStoreOwner)
             setViewTreeSavedStateRegistryOwner(savedStateRegistryOwner)
@@ -319,6 +356,9 @@ internal class IslandOverlayHost(
         val openTargetVisible by openTargetVisibleFlow.collectAsStateWithLifecycle()
         val lastOpenUiState by lastOpenUiStateFlow.collectAsStateWithLifecycle()
         val flashState by graph.flashlightModule.state.collectAsStateWithLifecycle()
+        val isLandscape by isLandscapeFlow.collectAsStateWithLifecycle()
+        val displayRotation by displayRotationFlow.collectAsStateWithLifecycle()
+        val cameraSide = if (isLandscape) currentLandscapeCameraSide(displayRotation).first else null
         val isOpenSlot = renderSlot == IslandRenderSlot.OPEN_ONLY
         val uiState = if (isOpenSlot && !openTargetVisible && lastOpenUiState != null) {
             lastOpenUiState!!
@@ -414,12 +454,28 @@ internal class IslandOverlayHost(
                             },
                         )
                         .padding(
-                            start = 6.dp,
-                            end = 6.dp,
-                            top = if (!isOpenSlot && isAccessibilityHost && settings.dockToTopEdge) 0.dp else 4.dp,
-                            bottom = 4.dp,
+                            start = when {
+                                isLandscape && cameraSide == LandscapeCameraSide.LEFT && !isOpenSlot && isAccessibilityHost && settings.dockToTopEdge -> 0.dp
+                                isLandscape && cameraSide == LandscapeCameraSide.LEFT -> 4.dp
+                                else -> 6.dp
+                            },
+                            end = when {
+                                isLandscape && cameraSide == LandscapeCameraSide.RIGHT && !isOpenSlot && isAccessibilityHost && settings.dockToTopEdge -> 0.dp
+                                isLandscape && cameraSide == LandscapeCameraSide.RIGHT -> 4.dp
+                                else -> 6.dp
+                            },
+                            top = when {
+                                isLandscape && !isOpenSlot -> 6.dp
+                                !isLandscape && !isOpenSlot && isAccessibilityHost && settings.dockToTopEdge -> 0.dp
+                                else -> 4.dp
+                            },
+                            bottom = if (isLandscape && !isOpenSlot) 6.dp else 4.dp,
                         ),
-                    contentAlignment = Alignment.TopCenter,
+                    contentAlignment = when {
+                        isLandscape && cameraSide == LandscapeCameraSide.LEFT -> Alignment.CenterStart
+                        isLandscape && cameraSide == LandscapeCameraSide.RIGHT -> Alignment.CenterEnd
+                        else -> Alignment.TopCenter
+                    },
                 ) {
                     StatusIslandContainer(
                         uiState = uiState,
@@ -428,6 +484,11 @@ internal class IslandOverlayHost(
                         quickActions = quickActions,
                         renderSlot = renderSlot,
                         isOpenTargetVisible = if (isOpenSlot) openTargetVisible else true,
+                        collapsedRotationDegrees = when {
+                            isOpenSlot || !isLandscape -> 0f
+                            cameraSide == LandscapeCameraSide.RIGHT -> 90f
+                            else -> -90f
+                        },
                         onCloseAnimationFinished = if (isOpenSlot) {
                             { finalizeOpenClose() }
                         } else {
@@ -465,6 +526,7 @@ internal class IslandOverlayHost(
             WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS or
             WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH
 
+        val anchor = computeWindowAnchor(settings, isOpenSlot = isOpenSlot)
         return WindowManager.LayoutParams(
             fixedWidthPx ?: WindowManager.LayoutParams.WRAP_CONTENT,
             WindowManager.LayoutParams.WRAP_CONTENT,
@@ -472,10 +534,10 @@ internal class IslandOverlayHost(
             flags,
             PixelFormat.TRANSLUCENT,
         ).apply {
-            gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL
+            gravity = anchor.gravity
             windowAnimations = 0
-            x = (settings.horizontalOffsetDp * context.resources.displayMetrics.density).roundToInt()
-            y = computeTopOffsetPx(settings, isOpenSlot = isOpenSlot)
+            x = anchor.x
+            y = anchor.y
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 layoutInDisplayCutoutMode =
                     WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
@@ -495,23 +557,90 @@ internal class IslandOverlayHost(
         isOpenSlot: Boolean,
     ) {
         if (view == null || params == null || !isAdded) return
-        val targetY = computeTopOffsetPx(settings, isOpenSlot = isOpenSlot)
-        val targetX = (settings.horizontalOffsetDp * context.resources.displayMetrics.density).roundToInt()
+        val anchor = computeWindowAnchor(settings, isOpenSlot = isOpenSlot)
         val targetWidth = fixedWidthPx ?: WindowManager.LayoutParams.WRAP_CONTENT
 
-        if (params.x != targetX ||
-            params.y != targetY ||
+        if (params.gravity != anchor.gravity ||
+            params.x != anchor.x ||
+            params.y != anchor.y ||
             params.width != targetWidth ||
             params.height != WindowManager.LayoutParams.WRAP_CONTENT
         ) {
-            params.x = targetX
-            params.y = targetY
+            params.gravity = anchor.gravity
+            params.x = anchor.x
+            params.y = anchor.y
             params.width = targetWidth
             params.height = WindowManager.LayoutParams.WRAP_CONTENT
             runCatching {
                 windowManager.updateViewLayout(view, params)
             }
         }
+    }
+
+    private enum class LandscapeCameraSide {
+        LEFT,
+        RIGHT,
+    }
+
+    private data class WindowAnchor(
+        val gravity: Int,
+        val x: Int,
+        val y: Int,
+    )
+
+    private fun currentLandscapeCameraSide(rotation: Int): Pair<LandscapeCameraSide, Int> {
+        var cutoutLeft = 0
+        var cutoutRight = 0
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val cutout = windowManager.currentWindowMetrics.windowInsets.displayCutout
+            cutoutLeft = cutout?.safeInsetLeft ?: 0
+            cutoutRight = cutout?.safeInsetRight ?: 0
+        }
+        return when {
+            cutoutLeft > 0 -> LandscapeCameraSide.LEFT to cutoutLeft
+            cutoutRight > 0 -> LandscapeCameraSide.RIGHT to cutoutRight
+            rotation == Surface.ROTATION_270 -> LandscapeCameraSide.RIGHT to 0
+            else -> LandscapeCameraSide.LEFT to 0
+        }
+    }
+
+    private fun computeWindowAnchor(
+        settings: IslandSettings,
+        isOpenSlot: Boolean,
+    ): WindowAnchor {
+        val density = context.resources.displayMetrics.density
+        if (!isLandscapeFlow.value) {
+            return WindowAnchor(
+                gravity = Gravity.TOP or Gravity.CENTER_HORIZONTAL,
+                x = (settings.horizontalOffsetDp * density).roundToInt(),
+                y = computeTopOffsetPx(settings, isOpenSlot = isOpenSlot),
+            )
+        }
+
+        // In landscape, keep the island anchored upright on the physical camera edge
+        // (left for ROTATION_90, right for ROTATION_270) instead of moving to the top long edge.
+        val (side, cutoutSidePx) = currentLandscapeCameraSide(displayRotationFlow.value)
+        val userShiftAlongEdgePx = (settings.horizontalOffsetDp * density).roundToInt()
+        val userDepthPx = (settings.verticalOffsetDp * density).roundToInt()
+        val edgeGravity = if (side == LandscapeCameraSide.LEFT) {
+            Gravity.LEFT or Gravity.CENTER_VERTICAL
+        } else {
+            Gravity.RIGHT or Gravity.CENTER_VERTICAL
+        }
+        val depthFromCameraEdgePx = when {
+            !isOpenSlot && isAccessibilityHost && settings.dockToTopEdge -> 0
+            !isOpenSlot -> ((cutoutSidePx * 0.25f).roundToInt() + userDepthPx).coerceAtLeast(0)
+            else -> {
+                // Expanded / stacked card sits upright right next to the camera cutout
+                val baseClearance = cutoutSidePx.takeIf { it > 0 } ?: (24f * density).roundToInt()
+                baseClearance + (8f * density).roundToInt()
+            }
+        }
+        return WindowAnchor(
+            gravity = edgeGravity,
+            x = depthFromCameraEdgePx,
+            y = userShiftAlongEdgePx,
+        )
     }
 
     private fun computeTopOffsetPx(
@@ -528,18 +657,20 @@ internal class IslandOverlayHost(
         val density = context.resources.displayMetrics.density
         val userOffsetPx = (settings.verticalOffsetDp * density).roundToInt()
 
-        val safeTopPx = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+        val (safeTopPx, barClearancePx) = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             val metrics = windowManager.currentWindowMetrics
             val insets = metrics.windowInsets.getInsetsIgnoringVisibility(
                 WindowInsets.Type.statusBars() or WindowInsets.Type.displayCutout(),
             )
             val cutoutTop = metrics.windowInsets.displayCutout?.safeInsetTop ?: 0
             val statusTop = insets.top
-            if (cutoutTop > 0) {
+            val safe = if (cutoutTop > 0) {
                 (cutoutTop * 0.25f).roundToInt()
             } else {
                 (statusTop * 0.35f).roundToInt()
             }
+            val clearance = maxOf(statusTop, cutoutTop).takeIf { it > 0 } ?: (24 * density).roundToInt()
+            safe to clearance
         } else {
             val resId = context.resources.getIdentifier("status_bar_height", "dimen", "android")
             val statusHeight = if (resId > 0) {
@@ -547,12 +678,13 @@ internal class IslandOverlayHost(
             } else {
                 (24 * density).roundToInt()
             }
-            (statusHeight * 0.25f).roundToInt()
+            (statusHeight * 0.25f).roundToInt() to statusHeight
         }
 
         val baseOffset = (safeTopPx + userOffsetPx).coerceAtLeast(0)
         return if (isOpenSlot && settings.dockToTopEdge) {
-            maxOf(baseOffset, (6f * density).roundToInt())
+            // Sit just below the status bar icons/battery with minimal extra gap (+4.dp Compose padding)
+            maxOf(baseOffset, barClearancePx)
         } else {
             baseOffset
         }
@@ -569,11 +701,20 @@ internal class IslandOverlayHost(
     }
 
     private fun finalizeOpenClose() {
+        // Guard against stale exit-animation callbacks firing after the user already re-opened
+        if (openTargetVisibleFlow.value ||
+            graph.eventManager.uiState.value.presentation != IslandPresentation.COLLAPSED
+        ) {
+            closeSafetyJob?.cancel()
+            closeSafetyJob = null
+            return
+        }
         closeSafetyJob?.cancel()
         closeSafetyJob = null
-        openTargetVisibleFlow.value = false
         lastOpenUiStateFlow.value = null
-        detachOpenView()
+        if (openView != null && isOpenAdded) {
+            openView?.visibility = View.GONE
+        }
         if (collapsedView != null && isCollapsedAdded) {
             collapsedView?.visibility = View.VISIBLE
         }

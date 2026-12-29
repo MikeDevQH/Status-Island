@@ -135,7 +135,7 @@ fun LiveIslandPreviewCard(
                 if (settings.dockToTopEdge) {
                     val dockedOpenGap by animateDpAsState(
                         targetValue = if (isExpanded || isStacked) {
-                            12.dp + settings.verticalOffsetDp.coerceAtLeast(0f).dp / 2.2f
+                            28.dp + settings.verticalOffsetDp.coerceAtLeast(0f).dp / 2.2f
                         } else {
                             0.dp
                         },

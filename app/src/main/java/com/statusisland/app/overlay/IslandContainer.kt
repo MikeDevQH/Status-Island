@@ -1,14 +1,26 @@
 package com.statusisland.app.overlay
 
 import android.animation.ValueAnimator
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.SizeTransform
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationSpec
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.FastOutLinearInEasing
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.snap
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -40,20 +52,28 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.layout.layout
+import kotlin.math.roundToInt
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -176,14 +196,10 @@ internal fun computeCollapsedSidePeeks(
     activeIndex: Int,
 ): SidePeekVisibility = when {
     activeCount <= 1 -> SidePeekVisibility(showLeft = false, showRight = false)
-    activeCount == 2 -> {
-        if (activeIndex <= 0) {
-            SidePeekVisibility(showLeft = false, showRight = true)
-        } else {
-            SidePeekVisibility(showLeft = true, showRight = false)
-        }
-    }
-    else -> SidePeekVisibility(showLeft = true, showRight = true)
+    else -> SidePeekVisibility(
+        showLeft = activeIndex > 0,
+        showRight = activeIndex < activeCount - 1,
+    )
 }
 
 internal fun surfaceBorderFor(
@@ -461,6 +477,7 @@ fun StatusIslandContainer(
     quickActions: List<IslandQuickAction> = emptyList(),
     renderSlot: IslandRenderSlot = IslandRenderSlot.ALL,
     isOpenTargetVisible: Boolean = true,
+    collapsedRotationDegrees: Float = 0f,
     onCloseAnimationFinished: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
@@ -472,13 +489,49 @@ fun StatusIslandContainer(
     val dismissOffsetY = remember { Animatable(0f) }
     val dismissAlpha = remember { Animatable(1f) }
     val dragPullY = remember { Animatable(0f) }
+    val dragPullX = remember { Animatable(0f) }
+    var switchDirection by remember { mutableIntStateOf(1) }
+    var lastTrackedEventId by remember { mutableStateOf(uiState.primaryEvent?.id) }
+    var lastTrackedEventIndex by remember { mutableIntStateOf(uiState.activeIndex) }
     var isDismissing by remember { mutableStateOf(false) }
+
+    // Always expose fresh state & callbacks inside pointerInput gestures so
+    // switching tabs never gets stuck on a stale activeIndex closure.
+    val latestUiState by rememberUpdatedState(uiState)
+    val latestSettings by rememberUpdatedState(settings)
+    val latestOnOpenStack by rememberUpdatedState(onOpenStack)
+    val latestOnCollapse by rememberUpdatedState(onCollapse)
+    val latestOnPreviousEvent by rememberUpdatedState(onPreviousEvent)
+    val latestOnNextEvent by rememberUpdatedState(onNextEvent)
+    val latestOnToggleExpand by rememberUpdatedState(onToggleExpand)
+
+    LaunchedEffect(uiState.primaryEvent?.id, uiState.activeIndex) {
+        val newId = uiState.primaryEvent?.id
+        val newIdx = uiState.activeIndex
+        if (newId != null && newId != lastTrackedEventId && lastTrackedEventIndex >= 0 && newIdx >= 0) {
+            val count = uiState.activeEvents.size
+            if (count > 1 && newIdx != lastTrackedEventIndex) {
+                // Infer circular direction only if not just explicitly set by a swipe/wing tap
+                val deltaForward = (newIdx - lastTrackedEventIndex + count) % count
+                val deltaBackward = (lastTrackedEventIndex - newIdx + count) % count
+                switchDirection = when {
+                    deltaForward == 1 -> 1
+                    deltaBackward == 1 -> -1
+                    newIdx > lastTrackedEventIndex -> 1
+                    else -> -1
+                }
+            }
+        }
+        lastTrackedEventId = newId
+        lastTrackedEventIndex = newIdx
+    }
 
     LaunchedEffect(uiState.isHiddenByUser) {
         if (!uiState.isHiddenByUser && !isDismissing) {
             dismissOffsetY.snapTo(0f)
             dismissAlpha.snapTo(1f)
             dragPullY.snapTo(0f)
+            dragPullX.snapTo(0f)
         }
     }
 
@@ -509,6 +562,7 @@ fun StatusIslandContainer(
             isDismissing = false
         }
     }
+    val latestTriggerSwipeUpHide by rememberUpdatedState(::triggerSwipeUpHide)
     val presentation = uiState.presentation
     val primaryEvent = uiState.primaryEvent
     val effectivePresentation = when {
@@ -580,7 +634,7 @@ fun StatusIslandContainer(
         islandColors.accentOnSurface
     }
 
-    val borderStroke = if (isStacked) {
+    val borderStroke = if (isStacked || (collapsedProgress != null && settings.dockToTopEdge)) {
         null
     } else {
         surfaceBorderFor(
@@ -609,10 +663,18 @@ fun StatusIslandContainer(
     }
 
     Box(
-        modifier = modifier.graphicsLayer {
-            translationY = dismissOffsetY.value + dragPullY.value
-            alpha = dismissAlpha.value
-        },
+        modifier = modifier
+            .then(
+                if (!isOpen && collapsedRotationDegrees != 0f) {
+                    Modifier.rotateQuarterTurn(collapsedRotationDegrees)
+                } else {
+                    Modifier
+                },
+            )
+            .graphicsLayer {
+                translationY = dismissOffsetY.value + dragPullY.value
+                alpha = dismissAlpha.value
+            },
         contentAlignment = Alignment.TopCenter,
     ) {
         CompositionLocalProvider(LocalIslandColors provides islandColors) {
@@ -707,7 +769,10 @@ fun StatusIslandContainer(
                             corners = currentCorners,
                             pillHeightDp = settings.collapsedHeightDp,
                             isLeft = true,
-                            onClick = onPreviousEvent,
+                            onClick = {
+                                switchDirection = -1
+                                onPreviousEvent()
+                            },
                         )
                     } else if (hasAnySideWing) {
                         // Mirror empty space so the pill stays dead-center over the camera cutout
@@ -716,6 +781,9 @@ fun StatusIslandContainer(
 
                     Surface(
                         modifier = Modifier
+                            .graphicsLayer {
+                                translationX = dragPullX.value
+                            }
                             .then(
                                 if (isExpanded) {
                                     Modifier.islandExpansionTransform(
@@ -739,6 +807,8 @@ fun StatusIslandContainer(
                                     progress = collapsedProgress,
                                     corners = currentCorners,
                                     color = ringColor,
+                                    trackColor = islandColors.onSurface.copy(alpha = 0.08f),
+                                    openTopEdge = settings.dockToTopEdge,
                                 )
                             } else {
                                 Modifier
@@ -754,13 +824,7 @@ fun StatusIslandContainer(
                                 }
                             }
                         }
-                        .pointerInput(
-                            uiState.activeEvents.size,
-                            isExpanded,
-                            settings.swipeDownQuickAccessEnabled,
-                            settings.swipeUpToHideEnabled,
-                            settings.swipeSidesToSwitchEnabled,
-                        ) {
+                        .pointerInput(isExpanded, reduceMotion) {
                             awaitEachGesture {
                                 val down = awaitFirstDown(requireUnconsumed = false)
                                 var totalDx = 0f
@@ -768,29 +832,62 @@ fun StatusIslandContainer(
                                 var lastX = down.position.x
                                 var lastY = down.position.y
                                 var triggered = false
+                                var blockedSwipe = false
                                 val slop = viewConfiguration.touchSlop * 1.3f
 
-                                while (true) {
-                                    val event = awaitPointerEvent(PointerEventPass.Main)
-                                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                                    if (!change.pressed || change.isConsumed) break
+                                try {
+                                    while (true) {
+                                        val event = awaitPointerEvent(PointerEventPass.Main)
+                                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                        if (!change.pressed) break
+                                        if (change.isConsumed && !triggered && !blockedSwipe) break
 
-                                    val dx = change.position.x - lastX
-                                    val dy = change.position.y - lastY
-                                    lastX = change.position.x
-                                    lastY = change.position.y
-                                    totalDx += dx
-                                    totalDy += dy
+                                        val dx = change.position.x - lastX
+                                        val dy = change.position.y - lastY
+                                        lastX = change.position.x
+                                        lastY = change.position.y
+                                        totalDx += dx
+                                        totalDy += dy
 
-                                    if (!triggered) {
+                                        val curUiState = latestUiState
+                                        val curSettings = latestSettings
+                                        val activeSize = curUiState.activeEvents.size
+                                        val curIdx = curUiState.activeIndex.coerceAtLeast(0)
+
+                                        if (triggered || blockedSwipe) {
+                                            // Keep consuming the rest of the drag so clickable never fires on release
+                                            change.consume()
+                                            if (blockedSwipe && !reduceMotion && curSettings.swipeSidesToSwitchEnabled && activeSize > 1) {
+                                                val maxPullX = with(density) { 10.dp.toPx() }
+                                                val dampedX = (totalDx * 0.06f).coerceIn(-maxPullX, maxPullX)
+                                                scope.launch { dragPullX.snapTo(dampedX) }
+                                            }
+                                            continue
+                                        }
+
                                         val absX = abs(totalDx)
                                         val absY = abs(totalDy)
-                                        // Tactile rubber-band vertical drag feedback while pulling collapsed pill
-                                        if (!isExpanded && !reduceMotion && absY > absX) {
+                                        // Tactile rubber-band drag feedback while pulling horizontally or vertically
+                                        if (!reduceMotion &&
+                                            absX > absY &&
+                                            curSettings.swipeSidesToSwitchEnabled &&
+                                            activeSize > 1
+                                        ) {
+                                            val canPrev = curIdx > 0
+                                            val canNext = curIdx < curUiState.activeEvents.lastIndex
+                                            val maxPullX = with(density) { 14.dp.toPx() }
+                                            val factor = when {
+                                                totalDx > 0f && canPrev -> 0.22f
+                                                totalDx < 0f && canNext -> 0.22f
+                                                else -> 0.06f // Subtle edge resistance at left/right limit
+                                            }
+                                            val dampedX = (totalDx * factor).coerceIn(-maxPullX, maxPullX)
+                                            scope.launch { dragPullX.snapTo(dampedX) }
+                                        } else if (!isExpanded && !reduceMotion && absY > absX) {
                                             val maxPullDown = with(density) { 18.dp.toPx() }
                                             val maxPullUp = with(density) { -14.dp.toPx() }
-                                            val canDown = settings.swipeDownQuickAccessEnabled || uiState.activeEvents.isNotEmpty()
-                                            val canUp = settings.swipeUpToHideEnabled
+                                            val canDown = curSettings.swipeDownQuickAccessEnabled || activeSize > 0
+                                            val canUp = curSettings.swipeUpToHideEnabled
                                             val damped = when {
                                                 totalDy > 0f && canDown -> (totalDy * 0.28f).coerceAtMost(maxPullDown)
                                                 totalDy < 0f && canUp -> (totalDy * 0.28f).coerceAtLeast(maxPullUp)
@@ -803,46 +900,79 @@ fun StatusIslandContainer(
 
                                         if (absY > slop && absY > absX * 1.2f) {
                                             if (!isExpanded && totalDy > 0f &&
-                                                (settings.swipeDownQuickAccessEnabled || uiState.activeEvents.isNotEmpty())
+                                                (curSettings.swipeDownQuickAccessEnabled || activeSize > 0)
                                             ) {
                                                 // Swipe DOWN on collapsed pill -> unfold quick access / stacked deck
                                                 triggered = true
                                                 change.consume()
-                                                scope.launch { dragPullY.snapTo(0f) }
-                                                onOpenStack()
-                                            } else if (!isExpanded && totalDy < 0f && settings.swipeUpToHideEnabled) {
+                                                scope.launch {
+                                                    dragPullY.snapTo(0f)
+                                                    dragPullX.snapTo(0f)
+                                                }
+                                                latestOnOpenStack()
+                                            } else if (!isExpanded && totalDy < 0f && curSettings.swipeUpToHideEnabled) {
                                                 // Swipe UP on collapsed pill -> slide up & hide all pills completely
                                                 triggered = true
                                                 change.consume()
-                                                triggerSwipeUpHide()
+                                                scope.launch { dragPullX.snapTo(0f) }
+                                                latestTriggerSwipeUpHide()
                                             } else if (isExpanded && totalDy < 0f) {
                                                 // Swipe UP on expanded card -> collapse back to pill
                                                 triggered = true
                                                 change.consume()
-                                                onCollapse()
+                                                scope.launch { dragPullX.snapTo(0f) }
+                                                latestOnCollapse()
                                             }
                                         } else if (
-                                            settings.swipeSidesToSwitchEnabled &&
-                                            uiState.activeEvents.size > 1 &&
+                                            curSettings.swipeSidesToSwitchEnabled &&
+                                            activeSize > 1 &&
                                             absX > slop &&
                                             absX > absY * 1.2f
                                         ) {
-                                            // Swipe LEFT / RIGHT -> switch between active islands / apps
-                                            triggered = true
+                                            val wantsPrev = totalDx > 0f
+                                            val canSwitch = if (wantsPrev) {
+                                                curIdx > 0
+                                            } else {
+                                                curIdx < curUiState.activeEvents.lastIndex
+                                            }
                                             change.consume()
-                                            if (totalDx > 0f) onPreviousEvent() else onNextEvent()
+                                            if (canSwitch) {
+                                                triggered = true
+                                                if (wantsPrev) {
+                                                    switchDirection = -1
+                                                    latestOnPreviousEvent()
+                                                } else {
+                                                    switchDirection = 1
+                                                    latestOnNextEvent()
+                                                }
+                                            } else {
+                                                // At boundary: consume drag so it never collapses expanded card!
+                                                blockedSwipe = true
+                                            }
                                         }
                                     }
-                                }
-                                if (!triggered && dragPullY.value != 0f) {
-                                    scope.launch {
-                                        dragPullY.animateTo(
-                                            targetValue = 0f,
-                                            animationSpec = spring(
-                                                stiffness = Spring.StiffnessMedium,
-                                                dampingRatio = 0.85f,
-                                            ),
-                                        )
+                                } finally {
+                                    if (dragPullY.value != 0f) {
+                                        scope.launch {
+                                            dragPullY.animateTo(
+                                                targetValue = 0f,
+                                                animationSpec = spring(
+                                                    stiffness = Spring.StiffnessMedium,
+                                                    dampingRatio = 0.85f,
+                                                ),
+                                            )
+                                        }
+                                    }
+                                    if (dragPullX.value != 0f) {
+                                        scope.launch {
+                                            dragPullX.animateTo(
+                                                targetValue = 0f,
+                                                animationSpec = spring(
+                                                    stiffness = Spring.StiffnessMediumLow,
+                                                    dampingRatio = 0.85f,
+                                                ),
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -851,8 +981,8 @@ fun StatusIslandContainer(
                             interactionSource = interactionSource,
                             indication = null,
                             onClick = {
-                                if (uiState.hasActiveEvent) {
-                                    onToggleExpand()
+                                if (latestUiState.hasActiveEvent) {
+                                    latestOnToggleExpand()
                                 }
                             },
                         ),
@@ -871,6 +1001,8 @@ fun StatusIslandContainer(
                         if (!isExpanded || primaryEvent == null) {
                             CollapsedIslandContent(
                                 primaryEvent = primaryEvent,
+                                switchDirection = switchDirection,
+                                reduceMotion = reduceMotion,
                                 settings = settings,
                                 registry = registry,
                             )
@@ -878,12 +1010,21 @@ fun StatusIslandContainer(
                             ExpandedIslandShell(
                                 event = primaryEvent,
                                 uiState = uiState,
+                                switchDirection = switchDirection,
+                                reduceMotion = reduceMotion,
                                 settings = settings,
                                 registry = registry,
                                 onInteract = onInteract,
                                 onCollapse = onCollapse,
                                 onDismissEvent = onDismissEvent,
-                                onSelectEvent = onSelectEvent,
+                                onSelectEvent = { id ->
+                                    val targetIdx = uiState.activeEvents.indexOfFirst { it.id == id }
+                                    val curIdx = uiState.activeIndex
+                                    if (targetIdx >= 0 && curIdx >= 0 && targetIdx != curIdx) {
+                                        switchDirection = if (targetIdx > curIdx) 1 else -1
+                                    }
+                                    onSelectEvent(id)
+                                },
                             )
                         }
                     }
@@ -896,7 +1037,10 @@ fun StatusIslandContainer(
                             corners = currentCorners,
                             pillHeightDp = settings.collapsedHeightDp,
                             isLeft = false,
-                            onClick = onNextEvent,
+                            onClick = {
+                                switchDirection = 1
+                                onNextEvent()
+                            },
                         )
                     } else if (hasAnySideWing) {
                         Spacer(modifier = Modifier.width(wingWidthDp))
@@ -907,10 +1051,33 @@ fun StatusIslandContainer(
     }
 }
 
+private fun Modifier.rotateQuarterTurn(degrees: Float): Modifier =
+    this.layout { measurable, constraints ->
+        val placeable = measurable.measure(
+            constraints.copy(
+                minWidth = constraints.minHeight,
+                maxWidth = constraints.maxHeight,
+                minHeight = constraints.minWidth,
+                maxHeight = constraints.maxWidth,
+            ),
+        )
+        layout(placeable.height, placeable.width) {
+            placeable.placeWithLayer(
+                x = (placeable.height - placeable.width) / 2,
+                y = (placeable.width - placeable.height) / 2,
+            ) {
+                rotationZ = degrees
+                transformOrigin = TransformOrigin.Center
+            }
+        }
+    }
+
 private fun Modifier.progressPillBorder(
     progress: Float,
     corners: IslandCornerRadii,
     color: Color,
+    trackColor: Color,
+    openTopEdge: Boolean,
 ): Modifier = drawWithContent {
     drawContent()
     val strokePx = 2.dp.toPx()
@@ -919,22 +1086,67 @@ private fun Modifier.progressPillBorder(
     val rectH = size.height - strokePx
     if (rectW <= 0f || rectH <= 0f) return@drawWithContent
     val maxR = minOf(rectW, rectH) * 0.5f
-    fun cap(dpVal: Float) = CornerRadius(dpVal.dp.toPx().coerceIn(0f, maxR), dpVal.dp.toPx().coerceIn(0f, maxR))
+    fun radiusPx(dpVal: Float) = dpVal.dp.toPx().coerceIn(0f, maxR)
+    fun cap(dpVal: Float) = CornerRadius(radiusPx(dpVal), radiusPx(dpVal))
 
-    val fullPath = Path().apply {
-        addRoundRect(
-            androidx.compose.ui.geometry.RoundRect(
-                left = inset,
-                top = inset,
-                right = inset + rectW,
-                bottom = inset + rectH,
-                topLeftCornerRadius = cap(corners.topStart),
-                topRightCornerRadius = cap(corners.topEnd),
-                bottomRightCornerRadius = cap(corners.bottomEnd),
-                bottomLeftCornerRadius = cap(corners.bottomStart),
-            ),
+    val fullPath = if (openTopEdge) {
+        // U-shaped contour strictly omitting the top edge:
+        // top-left -> left edge down -> bottom-left arc -> bottom -> bottom-right arc -> right edge up
+        val left = inset
+        val top = inset
+        val right = inset + rectW
+        val bottom = inset + rectH
+        val rTL = radiusPx(corners.topStart)
+        val rTR = radiusPx(corners.topEnd)
+        val rBL = radiusPx(corners.bottomStart)
+        val rBR = radiusPx(corners.bottomEnd)
+        Path().apply {
+            moveTo(left, top + rTL)
+            lineTo(left, bottom - rBL)
+            if (rBL > 0f) {
+                arcTo(
+                    rect = Rect(left, bottom - 2f * rBL, left + 2f * rBL, bottom),
+                    startAngleDegrees = 180f,
+                    sweepAngleDegrees = -90f,
+                    forceMoveTo = false,
+                )
+            }
+            lineTo(right - rBR, bottom)
+            if (rBR > 0f) {
+                arcTo(
+                    rect = Rect(right - 2f * rBR, bottom - 2f * rBR, right, bottom),
+                    startAngleDegrees = 90f,
+                    sweepAngleDegrees = -90f,
+                    forceMoveTo = false,
+                )
+            }
+            lineTo(right, top + rTR)
+        }
+    } else {
+        Path().apply {
+            addRoundRect(
+                androidx.compose.ui.geometry.RoundRect(
+                    left = inset,
+                    top = inset,
+                    right = inset + rectW,
+                    bottom = inset + rectH,
+                    topLeftCornerRadius = cap(corners.topStart),
+                    topRightCornerRadius = cap(corners.topEnd),
+                    bottomRightCornerRadius = cap(corners.bottomEnd),
+                    bottomLeftCornerRadius = cap(corners.bottomStart),
+                ),
+            )
+        }
+    }
+
+    if (openTopEdge) {
+        drawPath(
+            path = fullPath,
+            color = trackColor,
+            style = Stroke(width = 1.dp.toPx(), cap = StrokeCap.Round),
         )
     }
+
     val measure = PathMeasure()
     measure.setPath(fullPath, forceClosed = false)
     val len = measure.length
@@ -986,10 +1198,13 @@ private fun StackedDeckContainer(
     val deckProgress = remember { Animatable(if (reduceMotion) 1f else 0f) }
     val closeDragY = remember { Animatable(0f) }
     var isClosing by remember { mutableStateOf(false) }
+    var hasBeenVisible by remember { mutableStateOf(targetVisible) }
 
     LaunchedEffect(targetVisible, reduceMotion) {
         if (targetVisible) {
+            hasBeenVisible = true
             isClosing = false
+            closeDragY.snapTo(0f)
             if (reduceMotion) {
                 deckProgress.snapTo(1f)
             } else {
@@ -998,7 +1213,7 @@ private fun StackedDeckContainer(
                     animationSpec = enterSpecFor(settings),
                 )
             }
-        } else {
+        } else if (hasBeenVisible) {
             isClosing = true
             closeDragY.snapTo(0f)
             if (reduceMotion) {
@@ -1027,9 +1242,9 @@ private fun StackedDeckContainer(
                 animationSpec = exitSpecFor(settings),
             )
             onCollapse()
-            onCloseAnimationFinished?.invoke()
         }
     }
+    val latestAnimateClose by rememberUpdatedState(::animateCloseThenCollapse)
 
     val activeFeatureIds = remember(events) { events.map { it.featureId }.toSet() }
     val availableQuickActions = remember(
@@ -1047,36 +1262,43 @@ private fun StackedDeckContainer(
         }
     }
 
+    val isScrollable by remember {
+        derivedStateOf { cardsScrollState.canScrollForward || cardsScrollState.canScrollBackward }
+    }
+
     val closeOnSwipeUpModifier = Modifier.pointerInput(reduceMotion) {
         awaitEachGesture {
             val down = awaitFirstDown(requireUnconsumed = false)
             var dy = 0f
             var lastY = down.position.y
             var triggered = false
-            while (true) {
-                val ev = awaitPointerEvent(PointerEventPass.Main)
-                val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
-                if (!ch.pressed || ch.isConsumed) break
-                dy += ch.position.y - lastY
-                lastY = ch.position.y
-                if (!triggered && !reduceMotion && dy < 0f) {
-                    scope.launch { closeDragY.snapTo((dy * 0.35f).coerceAtLeast(-28f)) }
+            try {
+                while (true) {
+                    val ev = awaitPointerEvent(PointerEventPass.Main)
+                    val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                    if (!ch.pressed || ch.isConsumed) break
+                    dy += ch.position.y - lastY
+                    lastY = ch.position.y
+                    if (!triggered && !reduceMotion && dy < 0f) {
+                        scope.launch { closeDragY.snapTo((dy * 0.35f).coerceAtLeast(-28f)) }
+                    }
+                    if (!triggered && dy < -70f) {
+                        triggered = true
+                        ch.consume()
+                        latestAnimateClose()
+                    }
                 }
-                if (!triggered && dy < -70f) {
-                    triggered = true
-                    ch.consume()
-                    animateCloseThenCollapse()
-                }
-            }
-            if (!triggered && closeDragY.value != 0f) {
-                scope.launch {
-                    closeDragY.animateTo(
-                        targetValue = 0f,
-                        animationSpec = spring(
-                            stiffness = Spring.StiffnessMedium,
-                            dampingRatio = 0.85f,
-                        ),
-                    )
+            } finally {
+                if (!triggered && closeDragY.value != 0f) {
+                    scope.launch {
+                        closeDragY.animateTo(
+                            targetValue = 0f,
+                            animationSpec = spring(
+                                stiffness = Spring.StiffnessMedium,
+                                dampingRatio = 0.85f,
+                            ),
+                        )
+                    }
                 }
             }
         }
@@ -1102,7 +1324,7 @@ private fun StackedDeckContainer(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (events.size >= 2) {
-                val badgeText = if (cardsScrollState.canScrollForward || cardsScrollState.canScrollBackward) {
+                val badgeText = if (isScrollable) {
                     stringResource(R.string.active_events_count_swipe, events.size)
                 } else {
                     stringResource(R.string.active_events_count, events.size)
@@ -1140,43 +1362,10 @@ private fun StackedDeckContainer(
         // Only active expanded cards scroll when they exceed available height;
         // Quick Access Dock below stays pinned and 100% visible at all times.
         if (events.isNotEmpty()) {
-            val fadeEdges = cardsScrollState.canScrollForward || cardsScrollState.canScrollBackward
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f, fill = false)
-                    .then(
-                        if (fadeEdges) {
-                            Modifier
-                                .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
-                                .drawWithContent {
-                                    drawContent()
-                                    val fadePx = 22.dp.toPx()
-                                    if (cardsScrollState.canScrollBackward) {
-                                        drawRect(
-                                            brush = Brush.verticalGradient(
-                                                colors = listOf(Color.Transparent, Color.Black),
-                                                startY = 0f,
-                                                endY = fadePx,
-                                            ),
-                                            blendMode = BlendMode.DstIn,
-                                        )
-                                    }
-                                    if (cardsScrollState.canScrollForward) {
-                                        drawRect(
-                                            brush = Brush.verticalGradient(
-                                                colors = listOf(Color.Black, Color.Transparent),
-                                                startY = (size.height - fadePx).coerceAtLeast(0f),
-                                                endY = size.height,
-                                            ),
-                                            blendMode = BlendMode.DstIn,
-                                        )
-                                    }
-                                }
-                        } else {
-                            Modifier
-                        },
-                    )
                     .verticalScroll(cardsScrollState)
                     .padding(vertical = 2.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -1565,7 +1754,15 @@ private fun CollapsedSidePeekWing(
         )
     }
     val (elev, ambient, spot) = shadowForStyle(style = style, colors = colors, isOpen = false)
-    val border = surfaceBorderFor(style = style, colors = colors, isOpen = false, hasProgressRing = false)
+    val border = if (style == IslandStyle.PURE_BORDERLESS) {
+        // Subtle hairline accent outline so side peeks stay visible on borderless dark pills
+        BorderStroke(
+            width = 0.75.dp,
+            color = colors.accentOnSurface.copy(alpha = 0.45f),
+        )
+    } else {
+        surfaceBorderFor(style = style, colors = colors, isOpen = false, hasProgressRing = false)
+    }
     Surface(
         modifier = Modifier
             .width(10.dp)
@@ -1594,61 +1791,91 @@ private fun CollapsedSidePeekWing(
 @Composable
 private fun CollapsedIslandContent(
     primaryEvent: IslandEvent?,
+    switchDirection: Int,
+    reduceMotion: Boolean,
     settings: IslandSettings,
     registry: FeatureRegistry,
 ) {
     val colors = LocalIslandColors.current
     val height = settings.collapsedHeightDp.dp
-    val event = primaryEvent
-    if (event == null) {
-        // Completely clean idle pill — no dot/bar indicator when no apps are active
-        Box(
-            modifier = Modifier
-                .width(settings.collapsedWidthDp.coerceIn(84f, 300f).dp)
-                .height(height),
-        )
-    } else {
-        val renderer = registry.rendererFor(event.featureId)
-        val showCenterText = event.featureId == FeatureId.MEDIA && settings.showMediaTitleInCollapsed
-        val targetWidth = settings.collapsedWidthDp.coerceIn(84f, 300f).dp
+    val targetWidth = settings.collapsedWidthDp.coerceIn(84f, 300f).dp
 
-        Row(
-            modifier = Modifier
-                .width(targetWidth)
-                .height(height)
-                .padding(horizontal = 11.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = if (showCenterText) {
-                Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)
+    AnimatedContent(
+        targetState = primaryEvent,
+        contentKey = { it?.id },
+        transitionSpec = {
+            if (reduceMotion) {
+                EnterTransition.None togetherWith ExitTransition.None
             } else {
-                Arrangement.SpaceBetween
-            },
-        ) {
+                val dir = switchDirection
+                val slideSpec = spring<IntOffset>(
+                    stiffness = Spring.StiffnessMediumLow,
+                    dampingRatio = 0.88f,
+                )
+                (slideInHorizontally(animationSpec = slideSpec) { w -> (w * 0.55f * dir).roundToInt() } +
+                    fadeIn(animationSpec = tween(durationMillis = 200)) +
+                    scaleIn(initialScale = 0.93f, animationSpec = tween(durationMillis = 220))) togetherWith
+                    (slideOutHorizontally(animationSpec = slideSpec) { w -> (-w * 0.55f * dir).roundToInt() } +
+                        fadeOut(animationSpec = tween(durationMillis = 150)) +
+                        scaleOut(targetScale = 0.93f, animationSpec = tween(durationMillis = 160))) using
+                    SizeTransform(clip = true)
+            }
+        },
+        modifier = Modifier
+            .width(targetWidth)
+            .height(height)
+            .clipToBounds(),
+        label = "collapsedIslandSwitch",
+    ) { event ->
+        if (event == null) {
+            // Completely clean idle pill — no dot/bar indicator when no apps are active
             Box(
-                modifier = Modifier.weight(1f, fill = false),
-                contentAlignment = Alignment.CenterStart,
-            ) {
-                if (renderer != null) {
-                    renderer.CompactLeading(event = event, settings = settings)
+                modifier = Modifier
+                    .width(targetWidth)
+                    .height(height),
+            )
+        } else {
+            val renderer = registry.rendererFor(event.featureId)
+            val showCenterText = event.featureId == FeatureId.MEDIA && settings.showMediaTitleInCollapsed
+
+            Row(
+                modifier = Modifier
+                    .width(targetWidth)
+                    .height(height)
+                    .padding(horizontal = 11.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = if (showCenterText) {
+                    Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally)
                 } else {
-                    Icon(
-                        imageVector = Icons.Rounded.AutoAwesome,
-                        contentDescription = null,
-                        tint = colors.accentOnSurface,
-                        modifier = Modifier.size(settings.iconSizeDp.dp),
-                    )
+                    Arrangement.SpaceBetween
+                },
+            ) {
+                Box(
+                    modifier = Modifier.weight(1f, fill = false),
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    if (renderer != null) {
+                        renderer.CompactLeading(event = event, settings = settings)
+                    } else {
+                        Icon(
+                            imageVector = Icons.Rounded.AutoAwesome,
+                            contentDescription = null,
+                            tint = colors.accentOnSurface,
+                            modifier = Modifier.size(settings.iconSizeDp.dp),
+                        )
+                    }
                 }
-            }
 
-            if (!showCenterText) {
-                // Keep the center area strictly empty so punch-hole / teardrop cameras
-                // never overlap the leading icon or trailing metric/waveform.
-                Spacer(modifier = Modifier.weight(1f))
-            }
+                if (!showCenterText) {
+                    // Keep the center area strictly empty so punch-hole / teardrop cameras
+                    // never overlap the leading icon or trailing metric/waveform.
+                    Spacer(modifier = Modifier.weight(1f))
+                }
 
-            Box(contentAlignment = Alignment.CenterEnd) {
-                if (renderer != null) {
-                    renderer.CompactTrailing(event = event, settings = settings)
+                Box(contentAlignment = Alignment.CenterEnd) {
+                    if (renderer != null) {
+                        renderer.CompactTrailing(event = event, settings = settings)
+                    }
                 }
             }
         }
@@ -1659,6 +1886,8 @@ private fun CollapsedIslandContent(
 private fun ExpandedIslandShell(
     event: IslandEvent,
     uiState: IslandUiState,
+    switchDirection: Int,
+    reduceMotion: Boolean,
     settings: IslandSettings,
     registry: FeatureRegistry,
     onInteract: () -> Unit,
@@ -1678,23 +1907,48 @@ private fun ExpandedIslandShell(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Box(
-                    modifier = Modifier
-                        .size(6.dp)
-                        .clip(CircleShape)
-                        .background(colors.accentOnSurface),
-                )
-                Text(
-                    text = stringResource(event.featureId.titleRes).uppercase(),
-                    color = colors.onSurfaceMuted,
-                    fontSize = 10.sp,
-                    letterSpacing = 0.6.sp,
-                    fontWeight = FontWeight.SemiBold,
-                )
+            AnimatedContent(
+                targetState = event,
+                contentKey = { it.id },
+                transitionSpec = {
+                    if (reduceMotion) {
+                        EnterTransition.None togetherWith ExitTransition.None
+                    } else {
+                        val dir = switchDirection
+                        val slideSpec = spring<IntOffset>(
+                            stiffness = Spring.StiffnessMediumLow,
+                            dampingRatio = 0.88f,
+                        )
+                        (slideInHorizontally(animationSpec = slideSpec) { w -> (w * 0.4f * dir).roundToInt() } +
+                            fadeIn(animationSpec = tween(durationMillis = 190))) togetherWith
+                            (slideOutHorizontally(animationSpec = slideSpec) { w -> (-w * 0.4f * dir).roundToInt() } +
+                                fadeOut(animationSpec = tween(durationMillis = 130))) using
+                            SizeTransform(clip = false)
+                    }
+                },
+                modifier = Modifier
+                    .weight(1f, fill = false)
+                    .clipToBounds(),
+                label = "expandedHeaderSwitch",
+            ) { targetEvent ->
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(6.dp)
+                            .clip(CircleShape)
+                            .background(colors.accentOnSurface),
+                    )
+                    Text(
+                        text = stringResource(targetEvent.featureId.titleRes).uppercase(),
+                        color = colors.onSurfaceMuted,
+                        fontSize = 10.sp,
+                        letterSpacing = 0.6.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
             }
 
             Row(
@@ -1735,19 +1989,52 @@ private fun ExpandedIslandShell(
 
         Spacer(modifier = Modifier.height(10.dp))
 
-        val renderer = registry.rendererFor(event.featureId)
-        if (renderer != null) {
-            renderer.ExpandedContent(
-                event = event,
-                settings = settings,
-                onInteract = onInteract,
-                onCollapse = onCollapse,
-            )
-        } else {
-            Text(
-                text = stringResource(event.featureId.titleRes),
-                color = colors.onSurface,
-            )
+        AnimatedContent(
+            targetState = event,
+            contentKey = { it.id },
+            contentAlignment = Alignment.Center,
+            transitionSpec = {
+                if (reduceMotion) {
+                    EnterTransition.None togetherWith ExitTransition.None
+                } else {
+                    val dir = switchDirection
+                    val slideSpec = spring<IntOffset>(
+                        stiffness = Spring.StiffnessMediumLow,
+                        dampingRatio = 0.88f,
+                    )
+                    (slideInHorizontally(animationSpec = slideSpec) { w -> (w * 0.36f * dir).roundToInt() } +
+                        fadeIn(animationSpec = tween(durationMillis = 210)) +
+                        scaleIn(initialScale = 0.96f, animationSpec = tween(durationMillis = 210))) togetherWith
+                        (slideOutHorizontally(animationSpec = slideSpec) { w -> (-w * 0.36f * dir).roundToInt() } +
+                            fadeOut(animationSpec = tween(durationMillis = 140)) +
+                            scaleOut(targetScale = 0.96f, animationSpec = tween(durationMillis = 150))) using
+                        // Avoid animating WindowManager WRAP_CONTENT height per frame (prevents bottom-edge jitter)
+                        SizeTransform(
+                            clip = true,
+                            sizeAnimationSpec = { _, _ -> snap() },
+                        )
+                }
+            },
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 144.dp)
+                .clipToBounds(),
+            label = "expandedBodySwitch",
+        ) { targetEvent ->
+            val renderer = registry.rendererFor(targetEvent.featureId)
+            if (renderer != null) {
+                renderer.ExpandedContent(
+                    event = targetEvent,
+                    settings = settings,
+                    onInteract = onInteract,
+                    onCollapse = onCollapse,
+                )
+            } else {
+                Text(
+                    text = stringResource(targetEvent.featureId.titleRes),
+                    color = colors.onSurface,
+                )
+            }
         }
     }
 }

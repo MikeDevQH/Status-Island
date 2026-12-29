@@ -35,9 +35,17 @@ class IslandSplitStyleAndPeeksTest {
         assertTrue(twoSecond.showLeft)
         assertFalse(twoSecond.showRight)
 
-        // Three or more -> both outer flanks peek gently
-        val many = computeCollapsedSidePeeks(activeCount = 3, activeIndex = 1)
-        assertTrue(many.showLeft)
-        assertTrue(many.showRight)
+        // Three or more -> hide side wing at left/right boundaries (no wrap-around loop)
+        val manyStart = computeCollapsedSidePeeks(activeCount = 3, activeIndex = 0)
+        assertFalse(manyStart.showLeft)
+        assertTrue(manyStart.showRight)
+
+        val manyMid = computeCollapsedSidePeeks(activeCount = 3, activeIndex = 1)
+        assertTrue(manyMid.showLeft)
+        assertTrue(manyMid.showRight)
+
+        val manyEnd = computeCollapsedSidePeeks(activeCount = 3, activeIndex = 2)
+        assertTrue(manyEnd.showLeft)
+        assertFalse(manyEnd.showRight)
     }
 }
