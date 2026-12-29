@@ -324,49 +324,51 @@ internal object LiveNotificationClassifier {
             }
         }
 
-        // Collect ALL RemoteViews: Samsung Now Bar chronometerRemoteView FIRST, then standard views,
-        // then any other RemoteViews bundled inside notification.extras!
-        val viewsToInspect = ArrayList<RemoteViews>()
-        if (extras != null) {
-            @Suppress("DEPRECATION")
-            (extras.get("android.ongoingActivityNoti.chronometerRemoteView") as? RemoteViews)?.let {
-                viewsToInspect.add(it)
-            }
-            for (k in extras.keySet()) {
-                if (k == "android.ongoingActivityNoti.chronometerRemoteView") continue
-                @Suppress("DEPRECATION")
-                (extras.get(k) as? RemoteViews)?.let { viewsToInspect.add(it) }
-            }
-        }
-        @Suppress("DEPRECATION") notification.headsUpContentView?.let { viewsToInspect.add(it) }
-        @Suppress("DEPRECATION") notification.bigContentView?.let { viewsToInspect.add(it) }
-        @Suppress("DEPRECATION") notification.contentView?.let { viewsToInspect.add(it) }
+        // Collect & inflate RemoteViews ONLY when we don't already have a valid timestamp
+        // (avoids repeated layout inflation allocations on routine notification updates).
         val remoteTexts = ArrayList<String>()
-        for (rv in viewsToInspect) {
-            val rvInfo = inspectRemoteViews(
-                context = context,
-                packageName = packageName,
-                rv = rv,
-                rejectPastChrono = kind == MirroredLiveKind.TIMER,
-                nowWall = nowWall,
-            )
-            if (rvInfo.usesChronometer && rvInfo.baseTimeWallMs > 0L) {
-                val isValidForKind = kind != MirroredLiveKind.TIMER || rvInfo.baseTimeWallMs > nowWall + 500L
-                if (isValidForKind) {
-                    usesChrono = true
-                    baseWallMs = rvInfo.baseTimeWallMs
-                    if (rvInfo.isCountDown || kind == MirroredLiveKind.TIMER) {
-                        isCountDown = true
-                    }
-                    if (fallbackTime.isBlank() && rvInfo.fallbackTimeText.isNotBlank()) {
-                        fallbackTime = extractDurationToken(rvInfo.fallbackTimeText, nowWall) ?: ""
-                    }
-                    break
+        if (baseWallMs == 0L || (isPaused && fallbackTime.isBlank())) {
+            val viewsToInspect = ArrayList<RemoteViews>()
+            if (extras != null) {
+                @Suppress("DEPRECATION")
+                (extras.get("android.ongoingActivityNoti.chronometerRemoteView") as? RemoteViews)?.let {
+                    viewsToInspect.add(it)
                 }
-            } else if (rvInfo.fallbackTimeText.isNotBlank()) {
-                remoteTexts.add(rvInfo.fallbackTimeText)
-                if (fallbackTime.isBlank()) {
-                    extractDurationToken(rvInfo.fallbackTimeText, nowWall)?.let { fallbackTime = it }
+                for (k in extras.keySet()) {
+                    if (k == "android.ongoingActivityNoti.chronometerRemoteView") continue
+                    @Suppress("DEPRECATION")
+                    (extras.get(k) as? RemoteViews)?.let { viewsToInspect.add(it) }
+                }
+            }
+            @Suppress("DEPRECATION") notification.headsUpContentView?.let { viewsToInspect.add(it) }
+            @Suppress("DEPRECATION") notification.bigContentView?.let { viewsToInspect.add(it) }
+            @Suppress("DEPRECATION") notification.contentView?.let { viewsToInspect.add(it) }
+            for (rv in viewsToInspect) {
+                val rvInfo = inspectRemoteViews(
+                    context = context,
+                    packageName = packageName,
+                    rv = rv,
+                    rejectPastChrono = kind == MirroredLiveKind.TIMER,
+                    nowWall = nowWall,
+                )
+                if (rvInfo.usesChronometer && rvInfo.baseTimeWallMs > 0L) {
+                    val isValidForKind = kind != MirroredLiveKind.TIMER || rvInfo.baseTimeWallMs > nowWall + 500L
+                    if (isValidForKind) {
+                        usesChrono = true
+                        baseWallMs = rvInfo.baseTimeWallMs
+                        if (rvInfo.isCountDown || kind == MirroredLiveKind.TIMER) {
+                            isCountDown = true
+                        }
+                        if (fallbackTime.isBlank() && rvInfo.fallbackTimeText.isNotBlank()) {
+                            fallbackTime = extractDurationToken(rvInfo.fallbackTimeText, nowWall) ?: ""
+                        }
+                        break
+                    }
+                } else if (rvInfo.fallbackTimeText.isNotBlank()) {
+                    remoteTexts.add(rvInfo.fallbackTimeText)
+                    if (fallbackTime.isBlank()) {
+                        extractDurationToken(rvInfo.fallbackTimeText, nowWall)?.let { fallbackTime = it }
+                    }
                 }
             }
         }
@@ -406,16 +408,6 @@ internal object LiveNotificationClassifier {
                 postTimeMs > 0L && postTimeMs <= nowWall -> postTimeMs
                 else -> nowWall
             }
-        }
-
-        if (kind == MirroredLiveKind.TIMER) {
-            android.util.Log.d(
-                "StatusTimer",
-                "pkg=$packageName rvCount=${viewsToInspect.size} nowbarP='$nowbarPrimary' nowbarS='$nowbarSecondary' " +
-                    "showChrono=$usesChrono resolvedBase=$baseWallMs " +
-                    "remSec=${if (baseWallMs > nowWall) (baseWallMs - nowWall) / 1000 else -1} " +
-                    "fallback='$fallbackTime'",
-            )
         }
 
         return ExtractedClockInfo(
@@ -551,12 +543,8 @@ internal object LiveNotificationClassifier {
 
         val applied = runCatching {
             rv.apply(inflateContext, FrameLayout(inflateContext))
-        }.getOrElse { err ->
-            android.util.Log.w("StatusTimer", "rv.apply(pkgCtx) failed: ${err.javaClass.simpleName}: ${err.message}")
-            runCatching { rv.apply(context, FrameLayout(context)) }.getOrElse { err2 ->
-                android.util.Log.w("StatusTimer", "rv.apply(appCtx) failed: ${err2.javaClass.simpleName}: ${err2.message}")
-                null
-            }
+        }.getOrElse {
+            runCatching { rv.apply(context, FrameLayout(context)) }.getOrNull()
         }
 
         if (applied != null) {

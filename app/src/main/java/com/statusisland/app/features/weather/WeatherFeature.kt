@@ -591,18 +591,43 @@ class WeatherFeatureModule(
         }
     }
 
-    private fun reverseGeocodeName(lat: Double, lon: Double): String {
-        if (!Geocoder.isPresent()) return String.format(Locale.US, "%.2f, %.2f", lat, lon)
-        return runCatching {
-            val geocoder = Geocoder(context, Locale.forLanguageTag(appLanguageTag.value))
-            @Suppress("DEPRECATION")
-            val list = geocoder.getFromLocation(lat, lon, 1)
-            val addr = list?.firstOrNull()
-            addr?.locality
-                ?: addr?.subAdminArea
-                ?: addr?.adminArea
-                ?: String.format(Locale.US, "%.2f, %.2f", lat, lon)
-        }.getOrElse { String.format(Locale.US, "%.2f, %.2f", lat, lon) }
+    private suspend fun reverseGeocodeName(lat: Double, lon: Double): String {
+        val coordsFallback = String.format(Locale.US, "%.2f, %.2f", lat, lon)
+        if (!Geocoder.isPresent()) return coordsFallback
+        val geocoder = Geocoder(context, Locale.forLanguageTag(appLanguageTag.value))
+        val addr = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            withTimeoutOrNull(5_000L) {
+                suspendCancellableCoroutine<android.location.Address?> { cont ->
+                    runCatching {
+                        geocoder.getFromLocation(
+                            lat,
+                            lon,
+                            1,
+                            object : Geocoder.GeocodeListener {
+                                override fun onGeocode(addresses: MutableList<android.location.Address>) {
+                                    if (cont.isActive) cont.resume(addresses.firstOrNull())
+                                }
+
+                                override fun onError(errorMessage: String?) {
+                                    if (cont.isActive) cont.resume(null)
+                                }
+                            },
+                        )
+                    }.onFailure {
+                        if (cont.isActive) cont.resume(null)
+                    }
+                }
+            }
+        } else {
+            runCatching {
+                @Suppress("DEPRECATION")
+                geocoder.getFromLocation(lat, lon, 1)?.firstOrNull()
+            }.getOrNull()
+        }
+        return addr?.locality
+            ?: addr?.subAdminArea
+            ?: addr?.adminArea
+            ?: coordsFallback
     }
 
     private fun publishEvent(payload: WeatherPayload) {

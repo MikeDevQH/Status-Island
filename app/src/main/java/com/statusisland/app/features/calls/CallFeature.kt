@@ -9,7 +9,6 @@ import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.os.Build
 import android.telecom.TelecomManager
-import android.telephony.PhoneStateListener
 import android.telephony.TelephonyCallback
 import android.telephony.TelephonyManager
 import androidx.annotation.StringRes
@@ -102,7 +101,7 @@ class CallFeatureModule(
     private var telephonyCallback: TelephonyCallback? = null
 
     @Suppress("DEPRECATION")
-    private var legacyPhoneListener: PhoneStateListener? = null
+    private var legacyPhoneListener: android.telephony.PhoneStateListener? = null
 
     override fun start() {
         if (isStarted) return
@@ -248,7 +247,7 @@ class CallFeatureModule(
             }
         } else {
             @Suppress("DEPRECATION")
-            val listener = object : PhoneStateListener() {
+            val listener = object : android.telephony.PhoneStateListener() {
                 @Suppress("OVERRIDE_DEPRECATION")
                 @Deprecated("Deprecated in Java")
                 override fun onCallStateChanged(state: Int, phoneNumber: String?) {
@@ -258,7 +257,10 @@ class CallFeatureModule(
             legacyPhoneListener = listener
             @Suppress("DEPRECATION")
             runCatching {
-                telephonyManager?.listen(listener, PhoneStateListener.LISTEN_CALL_STATE)
+                telephonyManager?.listen(
+                    listener,
+                    android.telephony.PhoneStateListener.LISTEN_CALL_STATE,
+                )
             }
         }
 
@@ -279,7 +281,10 @@ class CallFeatureModule(
             @Suppress("DEPRECATION")
             legacyPhoneListener?.let { listener ->
                 runCatching {
-                    telephonyManager?.listen(listener, PhoneStateListener.LISTEN_NONE)
+                    telephonyManager?.listen(
+                        listener,
+                        android.telephony.PhoneStateListener.LISTEN_NONE,
+                    )
                 }
             }
             legacyPhoneListener = null
