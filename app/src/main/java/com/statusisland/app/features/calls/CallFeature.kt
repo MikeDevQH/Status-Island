@@ -51,6 +51,7 @@ import com.statusisland.app.R
 import com.statusisland.app.core.model.FeatureId
 import com.statusisland.app.core.model.IslandSettings
 import com.statusisland.app.core.ui.theme.LocalIslandColors
+import com.statusisland.app.features.notifications.CallNotificationBridge
 import com.statusisland.app.island.IslandEvent
 import com.statusisland.app.island.IslandFeatureModule
 import com.statusisland.app.island.IslandFeatureRenderer
@@ -125,31 +126,81 @@ class CallFeatureModule(
     }
 
     fun toggleMute() {
-        val next = !audioManager.isMicrophoneMute
-        audioManager.isMicrophoneMute = next
-        if (currentStatus != CallStatus.IDLE) {
-            emitCurrentCallState()
+        val actionIntent = CallNotificationBridge.currentActions()?.muteAction
+        val handledByCallNotif = actionIntent != null && runCatching {
+            actionIntent.send()
+            true
+        }.getOrDefault(false)
+
+        if (!handledByCallNotif) {
+            runCatching {
+                audioManager.isMicrophoneMute = !audioManager.isMicrophoneMute
+            }
         }
+        refreshCallStateSoon(handledByCallNotif)
     }
 
     fun toggleSpeaker() {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            val activeSpeaker = audioManager.communicationDevice?.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
-            if (activeSpeaker) {
-                audioManager.clearCommunicationDevice()
+        val actionIntent = CallNotificationBridge.currentActions()?.speakerAction
+        val handledByCallNotif = actionIntent != null && runCatching {
+            actionIntent.send()
+            true
+        }.getOrDefault(false)
+
+        if (!handledByCallNotif) {
+            val activeSpeaker = isSpeakerCurrentlyOn()
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                val modernWorked = runCatching {
+                    if (activeSpeaker) {
+                        audioManager.clearCommunicationDevice()
+                        true
+                    } else {
+                        val speaker = audioManager.availableCommunicationDevices
+                            .firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
+                        speaker != null && audioManager.setCommunicationDevice(speaker)
+                    }
+                }.getOrDefault(false)
+                if (!modernWorked) {
+                    runCatching {
+                        @Suppress("DEPRECATION")
+                        audioManager.isSpeakerphoneOn = !activeSpeaker
+                    }
+                }
             } else {
-                val speaker = audioManager.availableCommunicationDevices
-                    .firstOrNull { it.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER }
-                if (speaker != null) {
-                    audioManager.setCommunicationDevice(speaker)
+                runCatching {
+                    @Suppress("DEPRECATION")
+                    audioManager.isSpeakerphoneOn = !activeSpeaker
                 }
             }
-        } else {
-            @Suppress("DEPRECATION")
-            audioManager.isSpeakerphoneOn = !audioManager.isSpeakerphoneOn
         }
-        if (currentStatus != CallStatus.IDLE) {
-            emitCurrentCallState()
+        refreshCallStateSoon(handledByCallNotif)
+    }
+
+    private fun refreshCallStateSoon(delayedFollowUp: Boolean) {
+        if (currentStatus == CallStatus.IDLE) return
+        emitCurrentCallState()
+        if (delayedFollowUp) {
+            scope.launch {
+                delay(350L)
+                if (isStarted && currentStatus != CallStatus.IDLE) {
+                    emitCurrentCallState()
+                }
+            }
+        }
+    }
+
+    private fun isSpeakerCurrentlyOn(): Boolean {
+        val legacyOn = runCatching {
+            @Suppress("DEPRECATION")
+            audioManager.isSpeakerphoneOn
+        }.getOrDefault(false)
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            val deviceOn = runCatching {
+                audioManager.communicationDevice?.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
+            }.getOrDefault(false)
+            deviceOn || legacyOn
+        } else {
+            legacyOn
         }
     }
 
@@ -165,6 +216,10 @@ class CallFeatureModule(
                 true
             }.getOrDefault(false)
             if (shown) return
+        }
+        val notifIntent = CallNotificationBridge.currentActions()?.contentIntent
+        if (notifIntent != null && runCatching { notifIntent.send(); true }.getOrDefault(false)) {
+            return
         }
         val dialIntent = Intent(Intent.ACTION_DIAL).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         runCatching { context.startActivity(dialIntent) }
@@ -277,12 +332,8 @@ class CallFeatureModule(
             0L
         }
 
-        val speakerOn = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            audioManager.communicationDevice?.type == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
-        } else {
-            @Suppress("DEPRECATION")
-            audioManager.isSpeakerphoneOn
-        }
+        val speakerOn = isSpeakerCurrentlyOn()
+        val micMuted = runCatching { audioManager.isMicrophoneMute }.getOrDefault(false)
 
         val payload = CallPayload(
             status = currentStatus,
@@ -292,7 +343,7 @@ class CallFeatureModule(
                 R.string.call_active
             },
             durationSec = elapsedSec,
-            isMuted = audioManager.isMicrophoneMute,
+            isMuted = micMuted,
             isSpeakerOn = speakerOn,
         )
 

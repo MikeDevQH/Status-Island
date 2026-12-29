@@ -30,6 +30,7 @@ import com.statusisland.app.features.live.MirroredLiveCardContent
 import com.statusisland.app.features.live.MirroredLiveKind
 import com.statusisland.app.features.live.MirroredLivePayload
 import com.statusisland.app.features.live.MirroredNotificationAction
+import com.statusisland.app.features.live.formatMirroredTime
 import com.statusisland.app.features.live.rememberLiveChronometerText
 import com.statusisland.app.features.notifications.NotificationBridge
 import com.statusisland.app.features.notifications.NotificationBridgeEvent
@@ -60,6 +61,11 @@ class RecorderFeatureModule(
     private var job: Job? = null
     private var trackedKey: String? = null
     private var sessionTimestampMs: Long = 0L
+    private var pausedDisplayText: String? = null
+    private var pausedRawFallback: String? = null
+    private var pendingPauseKey: String? = null
+    private var pendingPauseElapsedMs: Long? = null
+    private var pendingPauseCapturedAtMs: Long = 0L
 
     override fun start() {
         if (job != null) return
@@ -68,18 +74,23 @@ class RecorderFeatureModule(
                 when (ev) {
                     is NotificationBridgeEvent.LivePosted -> {
                         if (ev.payload.kind == MirroredLiveKind.RECORDER) {
+                            val now = System.currentTimeMillis()
+                            val prev = _state.value
                             if (trackedKey != ev.payload.key) {
                                 trackedKey = ev.payload.key
-                                sessionTimestampMs = System.currentTimeMillis()
+                                sessionTimestampMs = now
+                                clearPauseSnapshot()
                             }
-                            _state.value = ev.payload
-                            publish(ev.payload)
+                            val resolved = applyPauseSnapshot(prev = prev, incoming = ev.payload, nowMs = now)
+                            _state.value = resolved
+                            publish(resolved)
                         }
                     }
                     is NotificationBridgeEvent.Removed -> {
                         if (ev.key == trackedKey) {
                             trackedKey = null
                             sessionTimestampMs = 0L
+                            clearPauseSnapshot()
                             _state.value = null
                             _events.value = emptyList()
                         }
@@ -96,12 +107,89 @@ class RecorderFeatureModule(
         job?.cancel()
         job = null
         trackedKey = null
+        clearPauseSnapshot()
         _state.value = null
         _events.value = emptyList()
     }
 
     fun triggerAction(action: MirroredNotificationAction) {
+        val current = _state.value
+        val now = System.currentTimeMillis()
+        if (current != null &&
+            !current.isPaused &&
+            current.usesChronometer &&
+            !current.isCountDown &&
+            current.baseTimeWallMs in 1L..now
+        ) {
+            pendingPauseKey = current.key
+            pendingPauseElapsedMs = (now - current.baseTimeWallMs).coerceAtLeast(0L)
+            pendingPauseCapturedAtMs = now
+        }
         runCatching { action.actionIntent.send() }
+    }
+
+    private fun applyPauseSnapshot(
+        prev: MirroredLivePayload?,
+        incoming: MirroredLivePayload,
+        nowMs: Long,
+    ): MirroredLivePayload {
+        if (!incoming.isPaused) {
+            clearPauseSnapshot()
+            return incoming
+        }
+        val existingPaused = pausedDisplayText
+        if (prev != null &&
+            prev.key == incoming.key &&
+            prev.isPaused &&
+            !existingPaused.isNullOrBlank() &&
+            incoming.fallbackTimeText == pausedRawFallback
+        ) {
+            return incoming.copy(fallbackTimeText = existingPaused)
+        }
+        val tappedElapsed = if (
+            pendingPauseKey == incoming.key &&
+            pendingPauseElapsedMs != null &&
+            (nowMs - pendingPauseCapturedAtMs) in 0L..3_000L
+        ) {
+            pendingPauseElapsedMs
+        } else {
+            null
+        }
+        val runningElapsed = if (
+            prev != null &&
+            prev.key == incoming.key &&
+            !prev.isPaused &&
+            prev.usesChronometer &&
+            !prev.isCountDown &&
+            prev.baseTimeWallMs in 1L..nowMs
+        ) {
+            (nowMs - prev.baseTimeWallMs).coerceAtLeast(0L)
+        } else {
+            null
+        }
+        val captured = tappedElapsed ?: runningElapsed
+        pendingPauseKey = null
+        pendingPauseElapsedMs = null
+        pendingPauseCapturedAtMs = 0L
+
+        val frozen = if (incoming.fallbackTimeText.isNotBlank()) {
+            incoming.fallbackTimeText
+        } else if (captured != null) {
+            formatMirroredTime(captured)
+        } else {
+            ""
+        }
+        pausedRawFallback = incoming.fallbackTimeText
+        pausedDisplayText = frozen.ifBlank { null }
+        return incoming.copy(fallbackTimeText = frozen)
+    }
+
+    private fun clearPauseSnapshot() {
+        pausedDisplayText = null
+        pausedRawFallback = null
+        pendingPauseKey = null
+        pendingPauseElapsedMs = null
+        pendingPauseCapturedAtMs = 0L
     }
 
     fun openSourceApp(payload: MirroredLivePayload) {

@@ -120,11 +120,22 @@ internal object LiveNotificationClassifier {
 
     private val recorderPkgHints = listOf(
         "voicerecorder",
+        "voicenote",
         "soundrecorder",
         "recorder",
         "audiorecorder",
         "sec.android.app.voicenote",
         "miui.voiceassist",
+        "google.android.apps.recorder",
+    )
+
+    private val recorderActionWords = listOf(
+        "paus", "reanud", "continu", "deten", "parar", "guard", "descart",
+        "pause", "resume", "stop", "save", "discard", "record", "grabar",
+    )
+
+    private val finishedRecordingWords = listOf(
+        "guardado", "guardada", "saved", "exportado", "exportada", "transcrip",
     )
 
     private val timerWords = listOf(
@@ -176,28 +187,40 @@ internal object LiveNotificationClassifier {
         title: String,
         text: String,
         subText: String = "",
+        isOngoing: Boolean = false,
+        appName: String = "",
     ): MirroredLiveKind? {
         val pkgLower = packageName.lowercase(Locale.ROOT)
-        val combined = "$title $text $subText".lowercase(Locale.ROOT)
+        val extras = notification.extras
+        val nowbarPrimary = extras?.getCharSequence("android.ongoingActivityNoti.nowbarPrimaryInfo")?.toString().orEmpty()
+        val nowbarSecondary = extras?.getCharSequence("android.ongoingActivityNoti.secondaryInfo")?.toString().orEmpty()
+        val shortCritical = extras?.getCharSequence("android.shortCriticalText")?.toString().orEmpty()
+        val combined = "$title $text $subText $nowbarPrimary $nowbarSecondary $shortCritical".lowercase(Locale.ROOT)
         val actionLabels = notification.actions
             ?.mapNotNull { it.title?.toString()?.lowercase(Locale.ROOT) }
             ?.joinToString(" ")
             .orEmpty()
-        val haystack = "$combined $actionLabels"
+        val haystack = "$combined $appName $actionLabels".lowercase(Locale.ROOT)
 
         val isClockPkg = clockPkgHints.any { pkgLower.contains(it) }
         val isRecorderPkg = recorderPkgHints.any { pkgLower.contains(it) }
         val isCountDown = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-            notification.extras?.getBoolean(Notification.EXTRA_CHRONOMETER_COUNT_DOWN, false) == true
+            extras?.getBoolean(Notification.EXTRA_CHRONOMETER_COUNT_DOWN, false) == true
         } else {
             false
         }
-        val usesChronometer = notification.extras?.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER, false) == true
+        val usesChronometer = extras?.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER, false) == true
 
-        if (isRecorderPkg && (usesChronometer || recorderWords.any { haystack.contains(it) })) {
+        val isFinishedRecording = finishedRecordingWords.any { combined.contains(it) }
+        if (isRecorderPkg &&
+            !isFinishedRecording &&
+            (isOngoing || usesChronometer ||
+                recorderWords.any { haystack.contains(it) } ||
+                recorderActionWords.any { actionLabels.contains(it) })
+        ) {
             return MirroredLiveKind.RECORDER
         }
-        if (recorderWords.any { combined.contains(it) } && usesChronometer) {
+        if (recorderWords.any { combined.contains(it) } && (usesChronometer || isOngoing)) {
             return MirroredLiveKind.RECORDER
         }
 
@@ -833,12 +856,13 @@ private fun resolveButtons(payload: MirroredLivePayload): List<ResolvedButton> {
         )
     }
 
-    // For Recorder: show strictly ONLY Pause/Resume + Stop/Save (square) buttons!
+    // For Recorder: show Pause/Resume, optional Discard (if provided), and Stop/Save buttons
     return if (payload.kind == MirroredLiveKind.RECORDER) {
         val pauseBtn = mapped.firstOrNull { it.role == ActionRole.PLAY_PAUSE }
+        val discardBtn = mapped.firstOrNull { it.role == ActionRole.CLOSE }
         val saveBtn = mapped.firstOrNull { it.role == ActionRole.STOP_SAVE }
-            ?: mapped.firstOrNull { it != pauseBtn }
-        listOfNotNull(pauseBtn, saveBtn)
+            ?: mapped.firstOrNull { it != pauseBtn && it != discardBtn }
+        listOfNotNull(pauseBtn, discardBtn, saveBtn)
     } else {
         // For Stopwatch/Timer: ensure Pause/Play comes cleanly alongside Flag/Reset
         mapped.take(3)
@@ -967,26 +991,31 @@ internal fun MirroredLiveCardContent(
 
             if (showWaveform) {
                 Row(
-                    modifier = Modifier.height(32.dp),
+                    modifier = Modifier.height(34.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    horizontalArrangement = Arrangement.spacedBy(2.5.dp),
                 ) {
-                    for (i in 0 until 14) {
+                    val barCount = 18
+                    for (i in 0 until barCount) {
+                        val centerDist = abs(i - (barCount - 1) * 0.5f) / ((barCount - 1) * 0.5f)
+                        val envelope = (1f - centerDist * 0.52f).coerceIn(0.45f, 1f)
                         val heightFraction = if (payload.isPaused) {
-                            0.22f
+                            0.14f + 0.08f * envelope
                         } else {
-                            (0.28f + 0.68f * abs(sin(phase + i * 0.55f))).coerceIn(0.2f, 1f)
+                            val w1 = abs(sin(phase + i * 0.50f))
+                            val w2 = abs(sin(phase * 1.75f - i * 0.85f))
+                            ((0.18f + 0.82f * (0.62f * w1 + 0.38f * w2)) * envelope).coerceIn(0.16f, 1f)
                         }
                         Box(
                             modifier = Modifier
-                                .width(3.dp)
-                                .height((26f * heightFraction).dp)
+                                .width(2.6.dp)
+                                .height((30f * heightFraction).dp)
                                 .clip(CircleShape)
                                 .background(
                                     if (payload.isPaused) {
                                         colors.onSurfaceSubtle
                                     } else {
-                                        colors.accentOnSurface.copy(alpha = 0.88f)
+                                        colors.accentOnSurface.copy(alpha = 0.72f + 0.28f * heightFraction)
                                     },
                                 ),
                         )
@@ -1034,6 +1063,9 @@ internal fun MirroredLiveCardContent(
                             if (payload.isPaused) R.string.live_resume else R.string.live_pause,
                         )
                         ActionRole.STOP_SAVE -> stringResource(R.string.live_save)
+                        ActionRole.CLOSE -> btn.action.label.ifBlank {
+                            stringResource(R.string.notification_dismiss)
+                        }
                         else -> btn.action.label.ifBlank { stringResource(R.string.live_stop) }
                     }
                     Row(

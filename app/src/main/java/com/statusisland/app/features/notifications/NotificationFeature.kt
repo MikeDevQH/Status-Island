@@ -98,6 +98,50 @@ internal sealed interface NotificationBridgeEvent {
     data object ListenerConnected : NotificationBridgeEvent
 }
 
+internal data class ActiveCallNotificationActions(
+    val key: String,
+    val contentIntent: PendingIntent?,
+    val muteAction: PendingIntent?,
+    val speakerAction: PendingIntent?,
+)
+
+internal enum class CallNotificationActionKind {
+    MUTE,
+    SPEAKER,
+}
+
+internal fun classifyCallNotificationAction(label: String): CallNotificationActionKind? {
+    val l = label.trim().lowercase(java.util.Locale.ROOT)
+    if (l.isEmpty()) return null
+    return when {
+        l.contains("altavoz") || l.contains("speaker") || l.contains("manos libres") ||
+            l.contains("earpiece") || l.contains("auricular") -> CallNotificationActionKind.SPEAKER
+        l.contains("silenc") || l.contains("mute") || l.contains("unmute") ||
+            l.contains("activar audio") || l.contains("micrófono") || l.contains("microfono") ||
+            l.contains("microphone") || l == "mic" -> CallNotificationActionKind.MUTE
+        else -> null
+    }
+}
+
+internal object CallNotificationBridge {
+    @Volatile
+    private var current: ActiveCallNotificationActions? = null
+
+    fun currentActions(): ActiveCallNotificationActions? = current
+
+    fun update(actions: ActiveCallNotificationActions) {
+        current = actions
+    }
+
+    fun remove(key: String) {
+        if (current?.key == key) current = null
+    }
+
+    fun clear() {
+        current = null
+    }
+}
+
 internal object NotificationBridge {
     private val _events = MutableSharedFlow<NotificationBridgeEvent>(extraBufferCapacity = 64)
     val events = _events.asSharedFlow()
@@ -154,6 +198,7 @@ class StatusNotificationListenerService : NotificationListenerService() {
     override fun onListenerDisconnected() {
         super.onListenerDisconnected()
         NotificationBridge.detachService()
+        CallNotificationBridge.clear()
     }
 
     fun scanActiveNotifications() {
@@ -173,6 +218,27 @@ class StatusNotificationListenerService : NotificationListenerService() {
         if (sbn.packageName == packageName) return
         val notification = sbn.notification ?: return
         if ((notification.flags and Notification.FLAG_GROUP_SUMMARY) != 0) return
+        if (sbn.isOngoing && notification.category == Notification.CATEGORY_CALL) {
+            var muteIntent: PendingIntent? = null
+            var speakerIntent: PendingIntent? = null
+            notification.actions?.forEach { action ->
+                val intent = action.actionIntent ?: return@forEach
+                val label = action.title?.toString().orEmpty()
+                when (classifyCallNotificationAction(label)) {
+                    CallNotificationActionKind.MUTE -> if (muteIntent == null) muteIntent = intent
+                    CallNotificationActionKind.SPEAKER -> if (speakerIntent == null) speakerIntent = intent
+                    null -> Unit
+                }
+            }
+            CallNotificationBridge.update(
+                ActiveCallNotificationActions(
+                    key = sbn.key,
+                    contentIntent = notification.contentIntent,
+                    muteAction = muteIntent,
+                    speakerAction = speakerIntent,
+                ),
+            )
+        }
         if (sbn.isOngoing && notification.category == Notification.CATEGORY_TRANSPORT) return
 
         val extras = notification.extras ?: return
@@ -199,6 +265,8 @@ class StatusNotificationListenerService : NotificationListenerService() {
             title = title,
             text = text,
             subText = subText,
+            isOngoing = sbn.isOngoing,
+            appName = appName,
         )
         if (liveKind != null) {
             val actions = LiveNotificationClassifier.extractActions(sbn.key, notification)
@@ -263,6 +331,7 @@ class StatusNotificationListenerService : NotificationListenerService() {
 
     override fun onNotificationRemoved(sbn: StatusBarNotification?) {
         sbn ?: return
+        CallNotificationBridge.remove(sbn.key)
         NotificationBridge.emitRemoved(sbn.key)
     }
 }
@@ -367,14 +436,20 @@ class NotificationFeatureRenderer(
     override fun CompactLeading(event: IslandEvent, settings: IslandSettings) {
         val payload = event.payload as? NotificationPayload ?: return
         val colors = LocalIslandColors.current
-        val iconSize = settings.iconSizeDp.dp
+        val hideText = settings.hideNotificationContent
+        val maxIconDp = (settings.collapsedHeightDp - 10f).coerceAtLeast(16f)
+        val iconSize = if (hideText) {
+            (settings.iconSizeDp + 6f).coerceAtMost(maxIconDp).dp
+        } else {
+            (settings.iconSizeDp + 2f).coerceAtMost(maxIconDp).dp
+        }
         val icon = payload.appIcon
         if (icon != null) {
             Image(
                 bitmap = icon.asImageBitmap(),
                 contentDescription = payload.appName,
                 modifier = Modifier
-                    .size(iconSize + 2.dp)
+                    .size(iconSize)
                     .clip(CircleShape),
             )
         } else {
@@ -382,7 +457,7 @@ class NotificationFeatureRenderer(
                 imageVector = Icons.Rounded.Notifications,
                 contentDescription = null,
                 tint = colors.accentOnSurface,
-                modifier = Modifier.size(iconSize),
+                modifier = Modifier.size(if (hideText) iconSize - 2.dp else settings.iconSizeDp.dp),
             )
         }
     }
@@ -391,15 +466,37 @@ class NotificationFeatureRenderer(
     override fun CompactTrailing(event: IslandEvent, settings: IslandSettings) {
         val payload = event.payload as? NotificationPayload ?: return
         val colors = LocalIslandColors.current
-        Text(
-            text = if (payload.hideContent) payload.appName else payload.title,
-            color = colors.onSurface.copy(alpha = 0.92f),
-            fontSize = 12.sp,
-            fontWeight = FontWeight.Medium,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier.width(84.dp),
-        )
+        val hideText = settings.hideNotificationContent
+        if (hideText) {
+            // Privacy mode: no text at all — show a crisp minimal unread halo indicator
+            val haloSize = (settings.iconSizeDp + 2f)
+                .coerceIn(18f, (settings.collapsedHeightDp - 12f).coerceAtLeast(18f))
+                .dp
+            Box(
+                modifier = Modifier
+                    .size(haloSize)
+                    .clip(CircleShape)
+                    .background(colors.accentOnSurface.copy(alpha = 0.18f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size((haloSize * 0.42f).coerceAtLeast(7.dp))
+                        .clip(CircleShape)
+                        .background(colors.accentOnSurface),
+                )
+            }
+        } else {
+            Text(
+                text = payload.title,
+                color = colors.onSurface.copy(alpha = 0.92f),
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.width(84.dp),
+            )
+        }
     }
 
     @Composable
@@ -452,7 +549,7 @@ class NotificationFeatureRenderer(
                         fontWeight = FontWeight.SemiBold,
                     )
                     Text(
-                        text = if (payload.hideContent) {
+                        text = if (settings.hideNotificationContent) {
                             stringResource(R.string.notification_private)
                         } else {
                             payload.title
@@ -469,7 +566,7 @@ class NotificationFeatureRenderer(
             Spacer(modifier = Modifier.height(8.dp))
 
             Text(
-                text = if (payload.hideContent) {
+                text = if (settings.hideNotificationContent) {
                     stringResource(R.string.notification_private_description)
                 } else {
                     payload.bigText.ifBlank { payload.text }
