@@ -55,6 +55,7 @@ class IslandEventManager(
 
     private var userPinnedEventId: String? = null
     private var lastSettings: IslandSettings = IslandSettings()
+    private var lastRawEvents: List<IslandEvent> = emptyList()
     private var startedModules: Set<FeatureId> = emptySet()
 
     private var autoCollapseJob: Job? = null
@@ -78,6 +79,7 @@ class IslandEventManager(
             }.collect { (settings, rawEvents) ->
                 syncRunningModules(settings)
                 lastSettings = settings
+                lastRawEvents = rawEvents
                 reconcileEvents(settings, rawEvents)
             }
         }
@@ -147,16 +149,16 @@ class IslandEventManager(
         val list = _uiState.value.activeEvents
         if (list.size <= 1) return
         val currentIdx = _uiState.value.activeIndex.coerceAtLeast(0)
-        val next = list[(currentIdx + 1) % list.size]
-        selectEvent(next.id)
+        if (currentIdx >= list.lastIndex) return
+        selectEvent(list[currentIdx + 1].id)
     }
 
     fun selectPreviousEvent() {
         val list = _uiState.value.activeEvents
         if (list.size <= 1) return
         val currentIdx = _uiState.value.activeIndex.coerceAtLeast(0)
-        val prev = list[(currentIdx - 1 + list.size) % list.size]
-        selectEvent(prev.id)
+        if (currentIdx <= 0) return
+        selectEvent(list[currentIdx - 1].id)
     }
 
     fun selectEventAndExpand(eventId: String) {
@@ -182,6 +184,9 @@ class IslandEventManager(
         suppressedEventSignatures.clear()
         dismissedSignatures.clear()
         _uiState.update { it.copy(isHiddenByUser = false) }
+        if (lastSettings.isIslandEnabled) {
+            reconcileEvents(lastSettings, lastRawEvents)
+        }
     }
 
     fun hideTemporarily() {
@@ -214,7 +219,14 @@ class IslandEventManager(
             userPinnedEventId = null
         }
         val currentState = _uiState.value
-        val remaining = currentState.activeEvents.filterNot { it.id == eventId }
+        val remaining = orderEventsWithWeatherCentered(
+            currentState.activeEvents
+                .filterNot { it.id == eventId }
+                .sortedWith(
+                    compareByDescending<IslandEvent> { it.priority.weight }
+                        .thenByDescending { it.timestampMs },
+                ),
+        )
         val currentPrimary = currentState.primaryEvent
         val nextPrimary = if (currentPrimary != null && currentPrimary.id != eventId) {
             remaining.firstOrNull { it.id == currentPrimary.id } ?: remaining.firstOrNull()
@@ -260,7 +272,29 @@ class IslandEventManager(
             current == null || current.timestampMs != sig
         }
 
-        val validEvents = rawEvents
+        // Whenever another app/activity triggers the island again, automatically restore Weather
+        // if it was previously dismissed individually so it stays fixed beside active apps.
+        val hasNewNonWeatherTrigger = rawEvents.any { event ->
+            event.featureId != FeatureId.WEATHER &&
+                event.featureId in settings.enabledFeatures &&
+                (event.expiresAtMs == null || event.expiresAtMs > currentMs) &&
+                suppressedEventSignatures[event.id] != event.timestampMs &&
+                dismissedSignatures[event.id] != event.timestampMs &&
+                if (event.isTransientAlert) {
+                    event.id !in seenTransientIds
+                } else {
+                    event.id !in seenEventIds
+                }
+        }
+        if (hasNewNonWeatherTrigger && FeatureId.WEATHER in settings.enabledFeatures) {
+            rawEvents.forEach { ev ->
+                if (ev.featureId == FeatureId.WEATHER) {
+                    dismissedSignatures.remove(ev.id)
+                }
+            }
+        }
+
+        fun buildValidEvents(): List<IslandEvent> = rawEvents
             .asSequence()
             .filter { it.featureId in settings.enabledFeatures }
             .filter { dismissedSignatures[it.id] != it.timestampMs }
@@ -271,17 +305,27 @@ class IslandEventManager(
             )
             .toList()
 
+        var validEvents = buildValidEvents()
+
         if (_uiState.value.isHiddenByUser || suppressedEventSignatures.isNotEmpty()) {
             // Remove entries that stopped completely
             val currentById = validEvents.associateBy { it.id }
             suppressedEventSignatures.keys.retainAll(currentById.keys)
 
-            // If any new event or updated trigger arrived, un-suppress the island
+            // If any new event or updated trigger arrived, un-suppress the island AND restore Weather
             val hasNewTrigger = validEvents.any { event ->
                 suppressedEventSignatures[event.id] != event.timestampMs
             }
             if (hasNewTrigger) {
                 suppressedEventSignatures.clear()
+                if (FeatureId.WEATHER in settings.enabledFeatures) {
+                    rawEvents.forEach { ev ->
+                        if (ev.featureId == FeatureId.WEATHER) {
+                            dismissedSignatures.remove(ev.id)
+                        }
+                    }
+                    validEvents = buildValidEvents()
+                }
                 _uiState.update { it.copy(isHiddenByUser = false) }
             } else {
                 _uiState.update {
@@ -375,9 +419,10 @@ class IslandEventManager(
             currentState.presentation
         }
 
+        val orderedEvents = orderEventsWithWeatherCentered(acceptedEvents)
         _uiState.update {
             it.copy(
-                activeEvents = acceptedEvents,
+                activeEvents = orderedEvents,
                 primaryEvent = chosenPrimary,
                 presentation = nextPresentation,
                 queuedCount = queuedEvents.size,
@@ -404,11 +449,13 @@ class IslandEventManager(
             if (queued.expiresAtMs == null || queued.expiresAtMs > currentMs) {
                 seenTransientIds.add(queued.id)
                 userPinnedEventId = null
-                val updatedList = (listOf(queued) + currentState.activeEvents.filterNot { it.id == queued.id })
-                    .sortedWith(
-                        compareByDescending<IslandEvent> { it.priority.weight }
-                            .thenByDescending { it.timestampMs },
-                    )
+                val updatedList = orderEventsWithWeatherCentered(
+                    (listOf(queued) + currentState.activeEvents.filterNot { it.id == queued.id })
+                        .sortedWith(
+                            compareByDescending<IslandEvent> { it.priority.weight }
+                                .thenByDescending { it.timestampMs },
+                        ),
+                )
                 _uiState.update {
                     it.copy(
                         activeEvents = updatedList,
@@ -441,9 +488,14 @@ class IslandEventManager(
         val waitMs = (nextExpiry - currentMs).coerceAtLeast(100L)
         expiryJob = scope.launch {
             delay(waitMs)
-            val filtered = _uiState.value.activeEvents.filter {
-                it.expiresAtMs == null || it.expiresAtMs > nowMs()
-            }
+            val filtered = orderEventsWithWeatherCentered(
+                _uiState.value.activeEvents
+                    .filter { it.expiresAtMs == null || it.expiresAtMs > nowMs() }
+                    .sortedWith(
+                        compareByDescending<IslandEvent> { it.priority.weight }
+                            .thenByDescending { it.timestampMs },
+                    ),
+            )
             val nextPrimary = filtered.firstOrNull { it.id == userPinnedEventId } ?: filtered.firstOrNull()
             _uiState.update {
                 it.copy(
@@ -455,5 +507,23 @@ class IslandEventManager(
             promoteNextQueuedIfReady()
             scheduleExpiryCheck(filtered)
         }
+    }
+}
+
+/**
+ * Places active events in priority/recency order while keeping WEATHER centered among the rest
+ * so the always-on island sits between left and right neighbors instead of on an outer edge.
+ * For even totals it occupies one of the two middle slots.
+ */
+internal fun orderEventsWithWeatherCentered(events: List<IslandEvent>): List<IslandEvent> {
+    if (events.size <= 1) return events
+    val weatherEvents = events.filter { it.featureId == FeatureId.WEATHER }
+    if (weatherEvents.isEmpty()) return events
+    val others = events.filterNot { it.featureId == FeatureId.WEATHER }
+    val insertIndex = others.size / 2
+    return buildList(events.size) {
+        addAll(others.subList(0, insertIndex))
+        addAll(weatherEvents)
+        addAll(others.subList(insertIndex, others.size))
     }
 }

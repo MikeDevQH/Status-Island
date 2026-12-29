@@ -706,4 +706,218 @@ class IslandEventManagerTest {
 
             manager.stop()
         }
+
+    @Test
+    fun `showIsland restores hidden island and dismissed weather immediately`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val settings = MutableStateFlow(
+                IslandSettings(
+                    isIslandEnabled = true,
+                    enabledFeatures = setOf(FeatureId.WEATHER, FeatureId.MEDIA),
+                ),
+            )
+            val weather = FakeFeatureModule(FeatureId.WEATHER)
+            val media = FakeFeatureModule(FeatureId.MEDIA)
+
+            val manager = IslandEventManager(
+                scope = backgroundScope,
+                settingsFlow = settings,
+                modules = listOf(weather, media),
+                nowMs = { 1_000L },
+            )
+            manager.start()
+
+            weather.emit(
+                listOf(
+                    IslandEvent(
+                        id = "weather_live",
+                        featureId = FeatureId.WEATHER,
+                        priority = IslandPriority.AMBIENT,
+                        timestampMs = 1_000L,
+                        isOngoing = true,
+                        payload = TestPayload("22°"),
+                    ),
+                ),
+            )
+            runCurrent()
+            assertEquals("weather_live", manager.uiState.value.primaryEvent?.id)
+
+            // User hides the island with swipe-up gesture
+            manager.hideTemporarily()
+            runCurrent()
+            assertTrue(manager.uiState.value.isHiddenByUser)
+            assertEquals(null, manager.uiState.value.primaryEvent)
+
+            // Screen turns back on / unlocks -> showIsland restores weather immediately
+            manager.showIsland()
+            runCurrent()
+            assertTrue(!manager.uiState.value.isHiddenByUser)
+            assertEquals("weather_live", manager.uiState.value.primaryEvent?.id)
+
+            manager.stop()
+        }
+
+    @Test
+    fun `new app event un-hides island and restores previously dismissed weather`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val settings = MutableStateFlow(
+                IslandSettings(
+                    isIslandEnabled = true,
+                    enabledFeatures = setOf(FeatureId.WEATHER, FeatureId.MEDIA),
+                ),
+            )
+            val weather = FakeFeatureModule(FeatureId.WEATHER)
+            val media = FakeFeatureModule(FeatureId.MEDIA)
+
+            val manager = IslandEventManager(
+                scope = backgroundScope,
+                settingsFlow = settings,
+                modules = listOf(weather, media),
+                nowMs = { 1_000L },
+            )
+            manager.start()
+
+            weather.emit(
+                listOf(
+                    IslandEvent(
+                        id = "weather_live",
+                        featureId = FeatureId.WEATHER,
+                        priority = IslandPriority.AMBIENT,
+                        timestampMs = 1_000L,
+                        isOngoing = true,
+                        payload = TestPayload("22°"),
+                    ),
+                ),
+            )
+            runCurrent()
+
+            // User dismisses weather pill, then swipes up to hide the island
+            manager.dismissEvent("weather_live")
+            manager.hideTemporarily()
+            runCurrent()
+            assertTrue(manager.uiState.value.isHiddenByUser)
+            assertEquals(0, manager.uiState.value.activeEvents.size)
+
+            // Opening a media app triggers the island again -> both media AND weather reappear
+            media.emit(
+                listOf(
+                    IslandEvent(
+                        id = "media_1",
+                        featureId = FeatureId.MEDIA,
+                        priority = IslandPriority.MEDIUM,
+                        timestampMs = 2_000L,
+                        isOngoing = true,
+                        payload = TestPayload("Track"),
+                    ),
+                ),
+            )
+            runCurrent()
+
+            assertTrue(!manager.uiState.value.isHiddenByUser)
+            assertEquals("media_1", manager.uiState.value.primaryEvent?.id)
+            assertEquals(2, manager.uiState.value.activeEvents.size)
+            assertTrue(manager.uiState.value.activeEvents.any { it.id == "weather_live" })
+
+            manager.stop()
+        }
+
+    @Test
+    fun `horizontal switching stops at left and right limits without looping`() =
+        runTest(UnconfinedTestDispatcher()) {
+            val settings = MutableStateFlow(
+                IslandSettings(
+                    isIslandEnabled = true,
+                    enabledFeatures = setOf(FeatureId.MEDIA, FeatureId.BATTERY),
+                ),
+            )
+            val media = FakeFeatureModule(FeatureId.MEDIA)
+            val battery = FakeFeatureModule(FeatureId.BATTERY)
+
+            val manager = IslandEventManager(
+                scope = backgroundScope,
+                settingsFlow = settings,
+                modules = listOf(media, battery),
+                nowMs = { 1_000L },
+            )
+            manager.start()
+
+            battery.emit(
+                listOf(
+                    IslandEvent(
+                        id = "battery_1",
+                        featureId = FeatureId.BATTERY,
+                        priority = IslandPriority.LOW,
+                        timestampMs = 1_500L,
+                        isOngoing = true,
+                        payload = TestPayload("80%"),
+                    ),
+                ),
+            )
+            media.emit(
+                listOf(
+                    IslandEvent(
+                        id = "media_1",
+                        featureId = FeatureId.MEDIA,
+                        priority = IslandPriority.MEDIUM,
+                        timestampMs = 2_000L,
+                        isOngoing = true,
+                        payload = TestPayload("Track"),
+                    ),
+                ),
+            )
+            runCurrent()
+
+            assertEquals("media_1", manager.uiState.value.primaryEvent?.id)
+            // At leftmost limit (index 0): previous does nothing
+            manager.selectPreviousEvent()
+            runCurrent()
+            assertEquals("media_1", manager.uiState.value.primaryEvent?.id)
+
+            // Move right to last item
+            manager.selectNextEvent()
+            runCurrent()
+            assertEquals("battery_1", manager.uiState.value.primaryEvent?.id)
+
+            // At rightmost limit (lastIndex): next does nothing (no wrap-around)
+            manager.selectNextEvent()
+            runCurrent()
+            assertEquals("battery_1", manager.uiState.value.primaryEvent?.id)
+
+            manager.stop()
+        }
+
+    @Test
+    fun `weather stays centered among other active islands for odd and even counts`() {
+        fun event(id: String, featureId: FeatureId, weight: IslandPriority, ts: Long) = IslandEvent(
+            id = id,
+            featureId = featureId,
+            priority = weight,
+            timestampMs = ts,
+            isOngoing = true,
+            payload = TestPayload(id),
+        )
+
+        val w = event("weather_live", FeatureId.WEATHER, IslandPriority.AMBIENT, 1_000L)
+        val a = event("media_1", FeatureId.MEDIA, IslandPriority.MEDIUM, 4_000L)
+        val b = event("timer_1", FeatureId.TIMER, IslandPriority.HIGH, 3_000L)
+        val c = event("battery_1", FeatureId.BATTERY, IslandPriority.LOW, 2_000L)
+        val d = event("flash_1", FeatureId.FLASHLIGHT, IslandPriority.MEDIUM, 5_000L)
+
+        // 3 total (odd): weather strictly in center (index 1)
+        assertEquals(
+            listOf("media_1", "weather_live", "battery_1"),
+            orderEventsWithWeatherCentered(listOf(a, c, w)).map { it.id },
+        )
+
+        // 4 total (even): weather in one of the inner middle slots (not an edge!)
+        val four = orderEventsWithWeatherCentered(listOf(b, a, c, w)).map { it.id }
+        val idx4 = four.indexOf("weather_live")
+        assertTrue(idx4 in 1..2)
+
+        // 5 total (odd): weather strictly in center (index 2)
+        assertEquals(
+            listOf("flash_1", "timer_1", "weather_live", "media_1", "battery_1"),
+            orderEventsWithWeatherCentered(listOf(d, b, a, c, w)).map { it.id },
+        )
+    }
 }

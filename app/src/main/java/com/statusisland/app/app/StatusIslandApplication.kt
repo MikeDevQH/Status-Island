@@ -1,7 +1,11 @@
 package com.statusisland.app.app
 
 import android.app.Application
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import androidx.core.content.ContextCompat
 import com.statusisland.app.core.locale.AppLanguage
 import com.statusisland.app.core.model.IslandSettings
 import com.statusisland.app.core.permissions.PermissionManager
@@ -125,6 +129,31 @@ class AppGraph(context: Context) {
         settingsFlow = settingsState,
         modules = featureRegistry.allModules,
     )
+
+    private val screenWakeReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            val action = intent?.action ?: return
+            if (action != Intent.ACTION_SCREEN_ON && action != Intent.ACTION_USER_PRESENT) return
+            if (settingsState.value.isIslandEnabled) {
+                eventManager.showIsland()
+            }
+        }
+    }
+
+    init {
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_ON)
+            addAction(Intent.ACTION_USER_PRESENT)
+        }
+        runCatching {
+            ContextCompat.registerReceiver(
+                appContext,
+                screenWakeReceiver,
+                filter,
+                ContextCompat.RECEIVER_NOT_EXPORTED,
+            )
+        }
+    }
 
     fun refreshAppLanguage(context: Context) {
         val selected = AppLanguage.selectedLanguageTag()
